@@ -11,6 +11,7 @@ var version = "dev"
 // SetVersion is called from main to inject the build version.
 func SetVersion(v string) {
 	version = v
+	rootCmd.Version = v
 }
 
 var rootCmd = &cobra.Command{

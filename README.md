@@ -12,7 +12,7 @@ RepoSwarm **writes** architecture docs. `ask` **reads** them.
 curl -fsSL https://raw.githubusercontent.com/reposwarm/ask-cli/main/install.sh | sh
 ```
 
-The installer checks the binary against the release's `SHA256SUMS` and stops on a mismatch. To install a fixed version, use that release's tag (each release's notes show the line):
+The installer checks the binary against the release's `SHA256SUMS` and stops on a mismatch. It needs release v0.2.6 or newer, the first release that carries `SHA256SUMS`. To install a fixed version, use that release's tag (each release's notes show the line):
 
 ```bash
 TAG=v0.2.N   # a tag from https://github.com/reposwarm/ask-cli/releases
