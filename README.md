@@ -62,9 +62,30 @@ ask --json "what databases are used?"
 # Scope to repos
 ask --repos api,billing,auth "how do these talk to each other?"
 
-# Override model
-ask --model us.anthropic.claude-opus-4-20250514-v1:0 "deep analysis of security patterns"
+# Override model (an alias or a full model ID)
+ask --model opus "deep analysis of security patterns"
 ```
+
+### Models
+
+`--model`, `ask config set model` and `ask setup --model` take an alias or a full model ID.
+With a provider set by `ask setup`, an alias becomes that provider's ID form:
+
+| alias | Anthropic API / LiteLLM | Bedrock |
+|---|---|---|
+| `sonnet` (default) | `claude-sonnet-5-5` | `us.anthropic.claude-sonnet-5-5` |
+| `opus` | `claude-opus-5-5` | `us.anthropic.claude-opus-5-5` |
+| `haiku` | `claude-haiku-5-5` | `us.anthropic.claude-haiku-5-5` |
+| `fable` | `claude-fable-5-2` | `us.anthropic.claude-fable-5-2` |
+| `sonnet-4.6` | `claude-sonnet-4-6` | `us.anthropic.claude-sonnet-4-6` |
+| `opus-4.6` | `claude-opus-4-6` | `us.anthropic.claude-opus-4-6-v1` |
+
+Any other value is sent unchanged (for example a `global.anthropic.*` Bedrock ID, or a LiteLLM model name).
+With no provider set (a remote askbox), aliases are sent as typed, so prefer a full ID there.
+Bedrock `us.` IDs work in US regions only.
+
+If your saved config or `~/.ask/askbox.env` still names a retired model (such as `claude-sonnet-4-20250514`),
+`ask` prints a warning. It never rewrites your files: re-run `ask setup` or `ask config set model sonnet`.
 
 ### Check status
 
@@ -158,7 +179,7 @@ ask config set serverUrl http://askbox.internal:8082
 ask config set adapter strands
 
 # Set default model
-ask config set model us.anthropic.claude-sonnet-4-20250514-v1:0
+ask config set model sonnet
 ```
 
 ### Docker Management

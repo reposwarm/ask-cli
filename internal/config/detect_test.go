@@ -73,10 +73,13 @@ func TestResolveModelAlias(t *testing.T) {
 	tests := []struct {
 		provider, alias, expected string
 	}{
-		{"bedrock", "sonnet", "us.anthropic.claude-sonnet-4-20250514-v1:0"},
-		{"bedrock", "opus", "us.anthropic.claude-opus-4-20250514-v1:0"},
-		{"anthropic", "sonnet", "claude-sonnet-4-20250514"},
+		{"bedrock", "sonnet", "us.anthropic.claude-sonnet-5-5"},
+		{"bedrock", "opus", "us.anthropic.claude-opus-5-5"},
+		{"bedrock", "opus-4.6", "us.anthropic.claude-opus-4-6-v1"},
+		{"anthropic", "sonnet", "claude-sonnet-5-5"},
+		{"litellm", "haiku", "claude-haiku-5-5"},
 		{"bedrock", "custom-model-id", "custom-model-id"},
+		{"anthropic", "us.anthropic.claude-sonnet-4-6", "us.anthropic.claude-sonnet-4-6"},
 	}
 	for _, tt := range tests {
 		got := resolveModelAlias(tt.provider, tt.alias)
