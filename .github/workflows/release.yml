@@ -9,58 +9,122 @@ on:
 env:
   VERSION_BASE: "0.2"
 
+permissions:
+  contents: read
+
+# One release at a time; never cancel one that is publishing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  release:
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+  build:
+    # Only a successful push run on main, never a PR run.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     strategy:
       matrix:
         include:
           - goos: linux
             goarch: amd64
-            suffix: linux-amd64
           - goos: linux
             goarch: arm64
-            suffix: linux-arm64
           - goos: darwin
             goarch: amd64
-            suffix: darwin-amd64
           - goos: darwin
             goarch: arm64
-            suffix: darwin-arm64
-
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      # Build the exact commit the test run checked, not the current main HEAD.
+      - uses: actions/checkout@v7
         with:
-          go-version: '1.24'
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
 
-      - name: Set version
-        id: version
-        run: |
-          VERSION="${VERSION_BASE}.${{ github.run_number }}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
 
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          VERSION: ${{ env.VERSION_BASE }}.${{ github.run_number }}
         run: |
-          go build -ldflags "-s -w -X main.Version=${{ steps.version.outputs.version }}" \
-            -o ask-${{ matrix.suffix }} ./cmd/ask
+          go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" \
+            -o "dist/ask-${GOOS}-${GOARCH}" ./cmd/ask
 
-      - name: Upload release asset
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v7
         with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: v${{ steps.version.outputs.version }}
-          make_latest: true
-          files: ask-${{ matrix.suffix }}
-          body: |
-            ## ask CLI v${{ steps.version.outputs.version }}
+          name: ask-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/ask-${{ matrix.goos }}-${{ matrix.goarch }}
+          if-no-files-found: error
+          retention-days: 1
 
-            Install: `curl -fsSL https://raw.githubusercontent.com/reposwarm/ask-cli/main/install.sh | sh`
-            Upgrade: re-run the install command
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Set tag
+        run: echo "TAG=v${VERSION_BASE}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Refuse to overwrite an existing release or tag
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; not overwriting it."
+            exit 1
+          fi
+          if gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists; not moving it."
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: ask-*
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          sha256sum ask-* > SHA256SUMS
+          cat SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 4
+
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+      - name: Create release
+        run: |
+          cat > notes.md <<NOTES
+          ## ask CLI ${TAG}
+
+          Built from ${HEAD_SHA}.
+
+          Install this version:
+          \`curl -fsSL https://raw.githubusercontent.com/${GH_REPO}/${TAG}/install.sh | ASK_VERSION=${TAG} sh\`
+
+          The installer checks the binary against \`SHA256SUMS\`. To check the build provenance yourself:
+          \`gh attestation verify ask-linux-amd64 --repo ${GH_REPO}\`
+          NOTES
+          # gh release create fails if the release already exists; it never replaces one.
+          gh release create "$TAG" dist/ask-* dist/SHA256SUMS \
+            --target "$HEAD_SHA" \
+            --title "$TAG" \
+            --notes-file notes.md \
+            --latest
