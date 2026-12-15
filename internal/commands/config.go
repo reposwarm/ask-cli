@@ -69,7 +69,8 @@ Valid keys: %v
 Examples:
   ask config set serverUrl http://askbox.internal:8082
   ask config set adapter strands
-  ask config set model us.anthropic.claude-sonnet-4-20250514-v1:0`, config.ValidKeys),
+  ask config set model opus
+  ask config set model us.anthropic.claude-sonnet-5-5`, config.ValidKeys),
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key, value := args[0], args[1]

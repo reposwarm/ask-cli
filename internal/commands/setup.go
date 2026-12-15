@@ -50,7 +50,7 @@ func init() {
 	setupCmd.Flags().StringVar(&setupProviderFlag, "provider", "", "LLM provider (anthropic, bedrock, litellm)")
 	setupCmd.Flags().StringVar(&setupRegionFlag, "region", "", "AWS region (bedrock)")
 	setupCmd.Flags().StringVar(&setupAuthFlag, "auth", "", "Auth method (iam-role, access-keys, profile, api-keys)")
-	setupCmd.Flags().StringVar(&setupModelFlag, "model", "", "Model ID or alias (sonnet, opus, haiku)")
+	setupCmd.Flags().StringVar(&setupModelFlag, "model", "", "Model alias (sonnet, opus, haiku, fable, sonnet-4.6, opus-4.6) or full model ID")
 	setupCmd.Flags().StringVar(&setupProxyURLFlag, "proxy-url", "", "LiteLLM proxy URL")
 	setupCmd.Flags().StringVar(&setupProxyKeyFlag, "proxy-key", "", "LiteLLM proxy API key")
 	setupCmd.Flags().StringVar(&setupArchHubFlag, "arch-hub", "", "Arch-hub git URL")
@@ -236,9 +236,13 @@ func runSetup(cmd *cobra.Command, args []string) error {
 
 		if model == "" {
 			output.Info("")
-			output.Info("  Model aliases: sonnet, opus, haiku")
-			model = promptString(reader, "Model", "sonnet")
+			output.Info("  Model aliases: " + strings.Join(config.AliasNames(), ", "))
+			model = promptString(reader, "Model", config.DefaultModelAlias)
 		}
+	}
+
+	if model != "" && config.IsRetiredModel(config.ResolveModelAlias(provider, model)) {
+		output.Warning(fmt.Sprintf("model %q is retired and askbox will fail with it; use an alias (%s) or a current ID", model, strings.Join(config.AliasNames(), ", ")))
 	}
 
 	// ── Step 3: Arch-hub URL ──

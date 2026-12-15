@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/reposwarm/ask-cli/internal/client"
+	"github.com/reposwarm/ask-cli/internal/config"
 	"github.com/reposwarm/ask-cli/internal/output"
 )
 
@@ -30,6 +31,7 @@ Examples:
   ask "how does authentication work?"
   ask --repos api,billing "how do these services communicate?"
   ask --adapter strands "what databases are used?"
+  ask --model opus "deep analysis of security patterns"
   ask --no-wait --json "summarize the architecture"`,
 	Args:                  cobra.MinimumNArgs(1),
 	DisableFlagsInUseLine: true,
@@ -39,7 +41,7 @@ Examples:
 func init() {
 	askCmd.Flags().StringVar(&reposFlag, "repos", "", "Comma-separated list of repos to scope the question to")
 	askCmd.Flags().StringVar(&adapterFlag, "adapter", "", "LLM adapter (claude-agent, strands)")
-	askCmd.Flags().StringVar(&modelFlag, "model", "", "Model override")
+	askCmd.Flags().StringVar(&modelFlag, "model", "", "Model alias (sonnet, opus, haiku, ...) or full model ID")
 	askCmd.Flags().BoolVar(&noWaitFlag, "no-wait", false, "Submit and return immediately (don't poll for answer)")
 
 	// Make "ask" the default command — bare `ask "question"` works
@@ -47,7 +49,7 @@ func init() {
 	rootCmd.RunE = runAsk
 	rootCmd.Flags().StringVar(&reposFlag, "repos", "", "Comma-separated list of repos to scope the question to")
 	rootCmd.Flags().StringVar(&adapterFlag, "adapter", "", "LLM adapter (claude-agent, strands)")
-	rootCmd.Flags().StringVar(&modelFlag, "model", "", "Model override")
+	rootCmd.Flags().StringVar(&modelFlag, "model", "", "Model alias (sonnet, opus, haiku, ...) or full model ID")
 	rootCmd.Flags().BoolVar(&noWaitFlag, "no-wait", false, "Submit and return immediately (don't poll for answer)")
 }
 
@@ -74,6 +76,20 @@ func runAsk(cmd *cobra.Command, args []string) error {
 		req.Model = modelFlag
 	} else if cfg.Model != "" {
 		req.Model = cfg.Model
+	}
+	// Expand an alias to the provider's ID form. With no provider configured
+	// (a remote askbox) the alias is sent as typed, as before.
+	if req.Model != "" && cfg.HasProvider() {
+		req.Model = config.ResolveModelAlias(cfg.Provider.Name, req.Model)
+	}
+	if req.Model != "" {
+		if config.IsRetiredModel(req.Model) {
+			output.Warning(fmt.Sprintf("model %q is retired and askbox will likely reject it; use an alias (%s) or a current ID", req.Model, strings.Join(config.AliasNames(), ", ")))
+		}
+	} else {
+		for _, w := range config.StaleModelWarnings(cfg) {
+			output.Warning(w)
+		}
 	}
 
 	// Submit

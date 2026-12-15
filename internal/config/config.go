@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Config holds the ask CLI configuration.
@@ -153,33 +154,118 @@ func (c *Config) ModelID() string {
 	return ""
 }
 
-// resolveModelAlias expands short aliases to full model IDs.
-// ResolveModelAlias resolves a model alias (sonnet, opus, haiku) to full model ID.
+// DefaultModelAlias is the model alias `ask setup` offers by default.
+const DefaultModelAlias = "sonnet"
+
+// ModelIDs holds one model's ID in each askbox provider form.
+type ModelIDs struct {
+	Direct  string // Anthropic API and LiteLLM
+	Bedrock string // Bedrock inference profile ID
+}
+
+// ModelAliases maps each alias to current model IDs. It is the agreed
+// RepoSwarm model table (reposwarm-api src/providers.json); keep them equal.
+var ModelAliases = map[string]ModelIDs{
+	"sonnet":     {Direct: "claude-sonnet-5-5", Bedrock: "us.anthropic.claude-sonnet-5-5"},
+	"opus":       {Direct: "claude-opus-5-5", Bedrock: "us.anthropic.claude-opus-5-5"},
+	"haiku":      {Direct: "claude-haiku-5-5", Bedrock: "us.anthropic.claude-haiku-5-5"},
+	"fable":      {Direct: "claude-fable-5-2", Bedrock: "us.anthropic.claude-fable-5-2"},
+	"sonnet-4.6": {Direct: "claude-sonnet-4-6", Bedrock: "us.anthropic.claude-sonnet-4-6"},
+	"opus-4.6":   {Direct: "claude-opus-4-6", Bedrock: "us.anthropic.claude-opus-4-6-v1"},
+}
+
+// AliasNames returns the model aliases in display order.
+func AliasNames() []string {
+	return []string{"sonnet", "opus", "haiku", "fable", "sonnet-4.6", "opus-4.6"}
+}
+
+// ResolveModelAlias resolves a model alias (see ModelAliases) to a full model ID
+// for the given provider (anthropic, bedrock, litellm). Anything that is not an
+// alias, such as a full model ID, is returned unchanged.
 func ResolveModelAlias(provider, alias string) string {
 	return resolveModelAlias(provider, alias)
 }
 
 func resolveModelAlias(provider, alias string) string {
+	ids, ok := ModelAliases[alias]
+	if !ok {
+		return alias
+	}
 	if provider == "bedrock" {
-		switch alias {
-		case "sonnet":
-			return "us.anthropic.claude-sonnet-4-20250514-v1:0"
-		case "opus":
-			return "us.anthropic.claude-opus-4-20250514-v1:0"
-		case "haiku":
-			return "us.anthropic.claude-3-5-haiku-20241022-v1:0"
-		}
-	} else {
-		switch alias {
-		case "sonnet":
-			return "claude-sonnet-4-20250514"
-		case "opus":
-			return "claude-opus-4-20250514"
-		case "haiku":
-			return "claude-3-5-haiku-20241022"
+		return ids.Bedrock
+	}
+	return ids.Direct
+}
+
+// retiredModelIDs are model IDs that no longer work (retired), or never existed,
+// in any form RepoSwarm has shipped. Matched after normalizeModelID.
+var retiredModelIDs = map[string]bool{
+	"claude-sonnet-4-20250514":   true,
+	"claude-opus-4-20250514":     true,
+	"claude-3-7-sonnet-20250219": true,
+	"claude-3-5-sonnet-20241022": true,
+	"claude-3-5-sonnet-20240620": true,
+	"claude-3-5-haiku-20241022":  true,
+	"claude-3-opus-20240229":     true,
+	"claude-3-sonnet-20240229":   true,
+	"claude-3-haiku-20240307":    true,
+	"claude-haiku-4-5-20241022":  true, // never existed
+}
+
+// badBedrockIDs are Bedrock IDs that were shipped by mistake and never existed.
+var badBedrockIDs = map[string]bool{
+	"us.anthropic.claude-opus-4-6":      true,
+	"us.anthropic.claude-opus-4-6-v1:0": true,
+	"us.anthropic.claude-haiku-4-5":     true,
+}
+
+// normalizeModelID strips a Bedrock region prefix, the "anthropic." prefix and
+// a "-vN:M" version suffix, so a Bedrock ID can be matched like an API ID.
+func normalizeModelID(id string) string {
+	id = strings.TrimSpace(id)
+	for _, p := range []string{"us.", "eu.", "apac.", "global.", "us-gov."} {
+		if strings.HasPrefix(id, p) {
+			id = id[len(p):]
+			break
 		}
 	}
-	return alias
+	id = strings.TrimPrefix(id, "anthropic.")
+	if i := strings.LastIndex(id, "-v"); i > 0 && strings.Contains(id[i:], ":") {
+		id = id[:i]
+	}
+	return id
+}
+
+// IsRetiredModel reports whether id names a model that is retired or never
+// existed. Aliases and unknown IDs are not retired.
+func IsRetiredModel(id string) bool {
+	if badBedrockIDs[strings.TrimSpace(id)] {
+		return true
+	}
+	n := normalizeModelID(id)
+	return retiredModelIDs[n] ||
+		strings.HasPrefix(n, "claude-3-") ||
+		strings.HasPrefix(n, "claude-2") ||
+		strings.HasPrefix(n, "claude-instant")
+}
+
+// StaleModelWarnings lists saved settings that name a retired model: the
+// provider model and ANTHROPIC_MODEL in the askbox env file (used when a
+// request names no model).
+// It only reads; it never rewrites the user's files.
+func StaleModelWarnings(c *Config) []string {
+	var out []string
+	fix := fmt.Sprintf("pick a current one, e.g. alias %q (aliases: %s)", DefaultModelAlias, strings.Join(AliasNames(), ", "))
+	if c.Provider != nil && c.Provider.Model != "" && IsRetiredModel(c.Provider.Model) {
+		out = append(out, fmt.Sprintf("provider model %q in %s is a retired model; re-run `ask setup` and %s", c.Provider.Model, Path(), fix))
+	}
+	envPath := filepath.Join(DataDir(), "askbox.env")
+	if data, err := os.ReadFile(envPath); err == nil {
+		if m := parseEnvFile(string(data))["ANTHROPIC_MODEL"]; m != "" && IsRetiredModel(m) {
+			out = append(out, fmt.Sprintf("ANTHROPIC_MODEL=%s in %s is a retired model, so local askbox will fail; re-run `ask setup` (or edit that file) and %s", m, envPath, fix))
+		}
+	}
+	return out
 }
 
 // DetectRepoSwarmConfig looks for RepoSwarm config in the current directory tree.
