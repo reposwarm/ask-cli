@@ -81,7 +81,8 @@ With a provider set by `ask setup`, an alias becomes that provider's ID form:
 | `opus-4.6` | `claude-opus-4-6` | `us.anthropic.claude-opus-4-6-v1` |
 
 Any other value is sent unchanged (for example a `global.anthropic.*` Bedrock ID, or a LiteLLM model name).
-With no provider set (a remote askbox), aliases are sent as typed, so prefer a full ID there.
+askbox answers 400 unless the value is an alias or an ID from the table in askbox's own provider form, equals its `MODEL_ID` or `ANTHROPIC_MODEL`, or is listed in its `ASKBOX_ALLOWED_MODELS`.
+With no provider set (a remote askbox), aliases are sent as typed and askbox turns them into its own ID form, so prefer an alias there.
 Bedrock `us.` IDs work in US regions only.
 
 If your saved config or `~/.ask/askbox.env` still names a retired model (such as `claude-sonnet-4-20250514`),
