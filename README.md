@@ -132,9 +132,13 @@ ask get 47a8df6c --json
 # Pull latest from configured arch-hub
 ask refresh
 
-# Set a new arch-hub URL
+# Load an arch-hub by URL (askbox must allow the URL, see below)
 ask refresh --url https://github.com/org/arch-hub.git
 ```
+
+askbox answers 400 to `--url` unless the URL is its own `ARCH_HUB_URL` or is listed in its `ARCH_HUB_ALLOWED_URLS` (comma-separated).
+`ask setup` writes `ARCH_HUB_URL` (from `--arch-hub`) to `~/.ask/askbox.env` and writes no `ARCH_HUB_ALLOWED_URLS`.
+To move a local askbox to another arch-hub, change `ARCH_HUB_URL` in `~/.ask/askbox.env`, then run `ask down` and `ask up`.
 
 ### Browse Results
 
