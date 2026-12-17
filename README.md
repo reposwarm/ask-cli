@@ -252,15 +252,15 @@ ask setup    # Interactive: picks provider, writes env, starts Docker
 docker run -d --name askbox \
   -p 8082:8082 \
   -e ARCH_HUB_URL=https://github.com/org/arch-hub.git \
-  ghcr.io/reposwarm/ask-clibox:latest
+  ghcr.io/reposwarm/askbox:latest
 ```
 
 **With RepoSwarm:**
-Askbox runs automatically as part of the RepoSwarm Docker Compose stack.
+The RepoSwarm Docker Compose stack does not start askbox. Run `ask setup` to start it.
 
 ## RepoSwarm Integration
 
-If you use [RepoSwarm](https://github.com/reposwarm/reposwarm-cli), the askbox server runs as part of your Docker Compose stack. Just install `ask` and it connects to `localhost:8082` automatically.
+If you use [RepoSwarm](https://github.com/reposwarm/reposwarm-cli), install `ask` and run `ask setup`: it starts askbox on `localhost:8082` and offers to reuse RepoSwarm's provider settings. `ask` then connects to `localhost:8082` automatically.
 
 ```bash
 # RepoSwarm writes architecture docs
