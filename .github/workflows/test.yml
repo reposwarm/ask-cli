@@ -3,6 +3,11 @@ name: test
 on:
   push:
     branches: [main]
+    # A push that changes only root *.md files runs no test, so release.yml
+    # (which starts after a green push run) cuts no release for it.
+    paths-ignore:
+      - '*.md'
+  # No paths-ignore on pull_request: the required `test` check must report on every PR.
   pull_request:
     branches: [main]
 
