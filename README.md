@@ -248,7 +248,7 @@ ask setup    # Interactive: picks provider, writes env, starts Docker
 docker run -d --name askbox \
   -p 8082:8082 \
   -e ARCH_HUB_URL=https://github.com/org/arch-hub.git \
-  ghcr.io/reposwarm/ask-clibox:latest
+  ghcr.io/reposwarm/askbox:latest
 ```
 
 **With RepoSwarm:**
