@@ -32,9 +32,9 @@ go install github.com/reposwarm/ask-cli/cmd/ask@latest
 # Set up a local askbox (interactive — configures provider, starts Docker)
 ask setup
 
-# Or non-interactive
-ask setup --provider bedrock --region us-east-1 --model sonnet \
-  --arch-hub https://github.com/org/arch-hub.git
+# Or non-interactive (without --non-interactive, setup still prompts)
+ask setup --non-interactive --provider bedrock --region us-east-1 --auth iam-role \
+  --model sonnet --arch-hub https://github.com/org/arch-hub.git
 
 # Check server status
 ask status
