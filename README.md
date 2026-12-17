@@ -165,7 +165,7 @@ ask results export my-api -o my-api.arch.md
 ask results export --all -d ./docs
 ```
 
-By default, results are read from the local arch-hub directory (auto-detected from askbox or common paths). Override with `--path`:
+By default, results are read from the first of these directories that exists and is not empty: `/tmp/arch-hub`, `~/.ask/arch-hub`, `~/.reposwarm/arch-hub`, `~/reposwarm/arch-hub`. Override with `--path`:
 
 ```bash
 ask results list --path /path/to/arch-hub
