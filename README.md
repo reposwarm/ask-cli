@@ -252,11 +252,11 @@ docker run -d --name askbox \
 ```
 
 **With RepoSwarm:**
-Askbox runs automatically as part of the RepoSwarm Docker Compose stack.
+The RepoSwarm Docker Compose stack does not start askbox. Run `ask setup` to start it.
 
 ## RepoSwarm Integration
 
-If you use [RepoSwarm](https://github.com/reposwarm/reposwarm-cli), the askbox server runs as part of your Docker Compose stack. Just install `ask` and it connects to `localhost:8082` automatically.
+If you use [RepoSwarm](https://github.com/reposwarm/reposwarm-cli), install `ask` and run `ask setup`: it starts askbox on `localhost:8082` and offers to reuse RepoSwarm's provider settings. `ask` then connects to `localhost:8082` automatically.
 
 ```bash
 # RepoSwarm writes architecture docs
