@@ -59,7 +59,7 @@ ask --no-wait "summarize the architecture"
 # JSON output
 ask --json "what databases are used?"
 
-# Scope to repos
+# Name repos (sent, askbox ignores it for now)
 ask --repos api,billing,auth "how do these talk to each other?"
 
 # Override model (an alias or a full model ID)
