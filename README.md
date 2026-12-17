@@ -59,7 +59,7 @@ ask --no-wait "summarize the architecture"
 # JSON output
 ask --json "what databases are used?"
 
-# Scope to repos
+# Name repos (sent, askbox ignores it for now)
 ask --repos api,billing,auth "how do these talk to each other?"
 
 # Override model (an alias or a full model ID)
@@ -132,9 +132,13 @@ ask get 47a8df6c --json
 # Pull latest from configured arch-hub
 ask refresh
 
-# Set a new arch-hub URL
+# Load an arch-hub by URL (askbox must allow the URL, see below)
 ask refresh --url https://github.com/org/arch-hub.git
 ```
+
+askbox answers 400 to `--url` unless the URL is its own `ARCH_HUB_URL` or is listed in its `ARCH_HUB_ALLOWED_URLS` (comma-separated).
+`ask setup` writes `ARCH_HUB_URL` (from `--arch-hub`) to `~/.ask/askbox.env` and writes no `ARCH_HUB_ALLOWED_URLS`.
+To move a local askbox to another arch-hub, change `ARCH_HUB_URL` in `~/.ask/askbox.env`, then run `ask down` and `ask up`.
 
 ### Browse Results
 
@@ -248,15 +252,15 @@ ask setup    # Interactive: picks provider, writes env, starts Docker
 docker run -d --name askbox \
   -p 8082:8082 \
   -e ARCH_HUB_URL=https://github.com/org/arch-hub.git \
-  ghcr.io/reposwarm/ask-clibox:latest
+  ghcr.io/reposwarm/askbox:latest
 ```
 
 **With RepoSwarm:**
-Askbox runs automatically as part of the RepoSwarm Docker Compose stack.
+The RepoSwarm Docker Compose stack does not start askbox. Run `ask setup` to start it.
 
 ## RepoSwarm Integration
 
-If you use [RepoSwarm](https://github.com/reposwarm/reposwarm-cli), the askbox server runs as part of your Docker Compose stack. Just install `ask` and it connects to `localhost:8082` automatically.
+If you use [RepoSwarm](https://github.com/reposwarm/reposwarm-cli), install `ask` and run `ask setup`: it starts askbox on `localhost:8082` and offers to reuse RepoSwarm's provider settings. `ask` then connects to `localhost:8082` automatically.
 
 ```bash
 # RepoSwarm writes architecture docs
