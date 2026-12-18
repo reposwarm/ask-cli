@@ -74,7 +74,8 @@ Examples:
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key, value := args[0], args[1]
-		cfg := config.Load()
+		// File only: what is saved must not pick up ASK_SERVER_URL.
+		cfg := config.LoadFile()
 
 		if err := cfg.Set(key, value); err != nil {
 			output.Error(err.Error(), "")
