@@ -59,3 +59,7 @@ Examples:
 		return nil
 	},
 }
+
+func init() {
+	getCmd.Flags().BoolVar(&noWaitFlag, "no-wait", false, "Print the job's current status and return (don't poll for the answer)")
+}
