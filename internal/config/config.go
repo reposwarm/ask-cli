@@ -35,8 +35,9 @@ type ArchHubConfig struct {
 // DefaultServerURL is the default askbox server address.
 const DefaultServerURL = "http://localhost:8082"
 
-// ValidKeys lists all config keys that can be set.
-var ValidKeys = []string{"serverUrl", "adapter", "model", "provider.name", "provider.region", "archHub.url"}
+// ValidKeys lists the config keys Set accepts. Provider and arch-hub settings
+// are written by `ask setup`.
+var ValidKeys = []string{"serverUrl", "adapter", "model"}
 
 // configDir returns the config directory path.
 func configDir() string {

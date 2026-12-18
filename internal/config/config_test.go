@@ -71,3 +71,13 @@ func TestSaveLoad(t *testing.T) {
 		t.Errorf("expected saved model, got %q", loaded.Model)
 	}
 }
+
+// `ask config set --help` and its error text print ValidKeys, so every key
+// listed there must be one Set accepts.
+func TestSetAcceptsEveryValidKey(t *testing.T) {
+	for _, key := range ValidKeys {
+		if err := (&Config{}).Set(key, "x"); err != nil {
+			t.Errorf("ValidKeys lists %q, but Set refuses it: %v", key, err)
+		}
+	}
+}
