@@ -62,15 +62,25 @@ func configPath() string {
 	return filepath.Join(configDir(), "config.json")
 }
 
-// Load reads the config file. Returns defaults if file doesn't exist.
+// Load reads the config file, then applies environment overrides.
+// Returns defaults if file doesn't exist.
 func Load() *Config {
-	cfg := &Config{
-		ServerURL: DefaultServerURL,
-	}
+	cfg := LoadFile()
 
-	// Environment overrides
+	// Env overrides file
 	if u := os.Getenv("ASK_SERVER_URL"); u != "" {
 		cfg.ServerURL = u
+	}
+
+	return cfg
+}
+
+// LoadFile reads the config file with no environment overrides. Use it when
+// the result is saved back, so that an override for one run is not written
+// to disk.
+func LoadFile() *Config {
+	cfg := &Config{
+		ServerURL: DefaultServerURL,
 	}
 
 	data, err := os.ReadFile(configPath())
@@ -95,11 +105,6 @@ func Load() *Config {
 	}
 	cfg.Provider = fileCfg.Provider
 	cfg.ArchHub = fileCfg.ArchHub
-
-	// Env overrides file
-	if u := os.Getenv("ASK_SERVER_URL"); u != "" {
-		cfg.ServerURL = u
-	}
 
 	return cfg
 }
