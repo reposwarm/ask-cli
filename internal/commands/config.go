@@ -75,7 +75,13 @@ Examples:
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key, value := args[0], args[1]
 		// File only: what is saved must not pick up ASK_SERVER_URL.
-		cfg := config.LoadFile()
+		// A config.json that cannot be parsed is an error: saving over it
+		// would lose the settings it still holds.
+		cfg, err := config.LoadFileForEdit()
+		if err != nil {
+			output.Error(err.Error(), "")
+			return err
+		}
 
 		if err := cfg.Set(key, value); err != nil {
 			output.Error(err.Error(), "")

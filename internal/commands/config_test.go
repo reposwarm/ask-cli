@@ -68,3 +68,37 @@ func TestConfigSetFirstRunDoesNotSaveEnvServerURL(t *testing.T) {
 		t.Errorf("Load().ServerURL is %q, want the ASK_SERVER_URL value %q", got, envServerURL)
 	}
 }
+
+// A config.json that cannot be parsed still holds the user's settings.
+// `ask config set` must stop and leave the file as it is, not replace it
+// with the defaults plus the one key.
+func TestConfigSetRefusesBrokenConfigFile(t *testing.T) {
+	broken := map[string]string{
+		"trailing comma": `{"serverUrl":"http://askbox.internal:8082","adapter":"strands","provider":{"name":"bedrock","region":"eu-west-1"},}`,
+		"empty file":     ``,
+	}
+	for name, content := range broken {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("ASK_CONFIG_DIR", dir)
+			path := filepath.Join(dir, "config.json")
+			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			rootCmd.SetArgs([]string{"config", "set", "model", "opus"})
+			t.Cleanup(func() { rootCmd.SetArgs(nil) })
+			if err := rootCmd.Execute(); err == nil {
+				t.Error("ask config set model opus returned no error")
+			}
+
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != content {
+				t.Errorf("config.json was rewritten:\n%s\nwant it unchanged:\n%s", after, content)
+			}
+		})
+	}
+}

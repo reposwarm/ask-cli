@@ -75,22 +75,34 @@ func Load() *Config {
 	return cfg
 }
 
-// LoadFile reads the config file with no environment overrides. Use it when
-// the result is saved back, so that an override for one run is not written
-// to disk.
+// LoadFile reads the config file with no environment overrides. A file that
+// is missing or cannot be parsed gives the defaults.
 func LoadFile() *Config {
+	cfg, err := LoadFileForEdit()
+	if err != nil {
+		return &Config{ServerURL: DefaultServerURL}
+	}
+	return cfg
+}
+
+// LoadFileForEdit is LoadFile for a caller that changes the config and saves
+// it back. It applies no environment override, so that an override for one
+// run is not written to disk. A config file that exists but cannot be parsed
+// is an error, so the caller does not replace the user's settings with the
+// defaults.
+func LoadFileForEdit() (*Config, error) {
 	cfg := &Config{
 		ServerURL: DefaultServerURL,
 	}
 
 	data, err := os.ReadFile(configPath())
 	if err != nil {
-		return cfg
+		return cfg, nil
 	}
 
 	var fileCfg Config
 	if err := json.Unmarshal(data, &fileCfg); err != nil {
-		return cfg
+		return nil, fmt.Errorf("%s is not valid JSON: %v; fix or remove it", configPath(), err)
 	}
 
 	// File values override defaults
@@ -106,7 +118,7 @@ func LoadFile() *Config {
 	cfg.Provider = fileCfg.Provider
 	cfg.ArchHub = fileCfg.ArchHub
 
-	return cfg
+	return cfg, nil
 }
 
 // Save writes the config file.
