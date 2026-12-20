@@ -63,7 +63,13 @@ func init() {
 }
 
 func runSetup(cmd *cobra.Command, args []string) error {
-	cfg := config.Load()
+	// File only: setup sets ServerURL itself, so ASK_SERVER_URL is not needed.
+	// A config.json that cannot be parsed is an error, before any prompt or
+	// write: saving over it would lose the settings it still holds.
+	cfg, err := config.LoadFileForEdit()
+	if err != nil {
+		return err
+	}
 	reader := bufio.NewReader(os.Stdin)
 
 	provider := setupProviderFlag
