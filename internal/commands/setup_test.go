@@ -204,6 +204,66 @@ func TestSecondSetupKeepsArchHub(t *testing.T) {
 	})
 }
 
+// A second setup starts from a hand-edited askbox.env and a config.json.
+func TestSecondSetupHubAndTokenEdges(t *testing.T) {
+	const gitlab = "https://gitlab.com/o/hub.git"
+	tests := []struct {
+		name      string
+		env       string // askbox.env before
+		configHub string
+		ghToken   string // GH_TOKEN in the shell
+		args      []string
+		want      []string
+		gone      string // must not be in askbox.env after
+		wantHub   string // in config.json after
+	}{
+		{name: "GH_TOKEN is for github.com hubs only", ghToken: "SHELL-TOKEN",
+			env: "ARCH_HUB_URL=" + gitlab + "\nGITHUB_TOKEN=SAVED\n", configHub: gitlab,
+			want: []string{"ARCH_HUB_URL=" + gitlab, "GITHUB_TOKEN=SAVED"}, wantHub: gitlab},
+		{name: "GH_TOKEN beats the saved token of a github.com hub", ghToken: "SHELL-TOKEN",
+			env: "ARCH_HUB_URL=" + testHub + "\nGITHUB_TOKEN=SAVED\n", configHub: testHub,
+			want: []string{"GITHUB_TOKEN=SHELL-TOKEN"}, wantHub: testHub},
+		{name: "a token saved with no hub does not go to the hub of config.json",
+			env: "GITHUB_TOKEN=SAVED\n", configHub: testHub,
+			want: []string{"ARCH_HUB_URL=" + testHub}, gone: "SAVED", wantHub: testHub},
+		{name: "an empty --arch-hub drops the hub and its token",
+			env: "ARCH_HUB_URL=" + testHub + "\nGITHUB_TOKEN=SAVED\n", configHub: testHub,
+			args: []string{"--arch-hub", ""}, gone: "ARCH_HUB_URL"},
+		{name: "a comment is not part of the hub",
+			env: "ARCH_HUB_URL=" + gitlab + " # moved\n", configHub: testHub,
+			want: []string{"ARCH_HUB_URL=" + gitlab}, wantHub: gitlab},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			t.Setenv("GH_TOKEN", tt.ghToken)
+			if err := os.WriteFile(envPath, []byte(tt.env), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := config.Save(&config.Config{ArchHub: &config.ArchHubConfig{URL: tt.configHub}}); err != nil {
+				t.Fatal(err)
+			}
+
+			runSetupCmd(t, "", append([]string{"--non-interactive", "--provider", "anthropic"}, tt.args...)...)
+
+			env := readText(t, envPath)
+			for _, line := range tt.want {
+				wantLine(t, env, line)
+			}
+			if tt.gone != "" {
+				wantNoText(t, env, tt.gone)
+			}
+			hub := ""
+			if saved := config.LoadFile().ArchHub; saved != nil {
+				hub = saved.URL
+			}
+			if hub != tt.wantHub {
+				t.Errorf("config.json has hub %q, want %q", hub, tt.wantHub)
+			}
+		})
+	}
+}
+
 func TestSecondSetupKeepsProviderKey(t *testing.T) {
 	const (
 		anthropic = "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE-KEY\n"
@@ -223,6 +283,10 @@ func TestSecondSetupKeepsProviderKey(t *testing.T) {
 		{name: "anthropic, no prompt", env: anthropic,
 			args: []string{"--non-interactive", "--provider", "anthropic", "--model", "opus"},
 			want: []string{"ANTHROPIC_API_KEY=FAKE-KEY"}, kept: "Kept the saved ANTHROPIC_API_KEY"},
+		// Docker Compose reads $cd as a variable when the quotes are lost.
+		{name: "anthropic, key in quotes", env: "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY='FAKE$cd #1'\n",
+			args: []string{"--non-interactive", "--provider", "anthropic"},
+			want: []string{"ANTHROPIC_API_KEY='FAKE$cd #1'"}, kept: "Kept the saved ANTHROPIC_API_KEY"},
 		{name: "anthropic, agent mode", env: anthropic,
 			args: []string{"--for-agent", "--provider", "anthropic"},
 			want: []string{"ANTHROPIC_API_KEY=FAKE-KEY"}, kept: "Kept the saved ANTHROPIC_API_KEY"},
