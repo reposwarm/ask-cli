@@ -14,6 +14,7 @@ import (
 //   - Arch-hub: kept unless there is a new one (keptHub).
 //   - GitHub token: kept with its hub only (keptToken).
 //   - Provider key: kept with its provider, auth method and address only (keptKey, addKey).
+//   - A saved URL that may hold a login stays out of config.json (onlyInEnv).
 //   - A kept line is written back as it was (restoreLines).
 //   - Setup names every other line it leaves out (dropped).
 type savedSetup map[string]config.EnvLine
@@ -136,4 +137,17 @@ func (s savedSetup) dropped(vars map[string]string) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// mayHoldLogin reports whether url may hold a password or token. The user in
+// git@host and ssh://git@host is none.
+func mayHoldLogin(url string) bool {
+	url = strings.TrimPrefix(strings.TrimPrefix(url, "ssh://"), "git@")
+	return strings.ContainsAny(url, "@?")
+}
+
+// onlyInEnv reports whether url comes from the saved line name, may hold a login, and
+// is not in config.json yet. Other users can read config.json, so it must stay out.
+func (s savedSetup) onlyInEnv(name, url, inConfig string) bool {
+	return url == s.value(name) && url != inConfig && mayHoldLogin(url)
 }

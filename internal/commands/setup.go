@@ -315,17 +315,34 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	}
 
 	// ── Step 4: Save config ──
+	var oldConfigHub, oldConfigProxyURL string
+	if cfg.ArchHub != nil {
+		oldConfigHub = cfg.ArchHub.URL
+	}
+	if cfg.Provider != nil {
+		oldConfigProxyURL = cfg.Provider.ProxyURL
+	}
+	const loginNote = "%s may hold a login, so it stays in askbox.env and is not in config.json"
+	configHub, configProxyURL := archHub, proxyURL
+	if saved.onlyInEnv("ARCH_HUB_URL", archHub, oldConfigHub) {
+		configHub = ""
+		output.Info(fmt.Sprintf(loginNote, "ARCH_HUB_URL"))
+	}
+	if saved.onlyInEnv("ANTHROPIC_BASE_URL", proxyURL, oldConfigProxyURL) {
+		configProxyURL = ""
+		output.Info(fmt.Sprintf(loginNote, "ANTHROPIC_BASE_URL"))
+	}
 	cfg.Provider = &config.ProviderConfig{
 		Name:       provider,
 		Region:     region,
 		AuthMethod: authMethod,
 		Model:      model,
-		ProxyURL:   proxyURL,
+		ProxyURL:   configProxyURL,
 	}
-	if archHub == "" {
+	if configHub == "" {
 		cfg.ArchHub = nil
-	} else if cfg.ArchHub == nil || cfg.ArchHub.URL != archHub {
-		cfg.ArchHub = &config.ArchHubConfig{URL: archHub}
+	} else if configHub != oldConfigHub {
+		cfg.ArchHub = &config.ArchHubConfig{URL: configHub}
 	}
 	cfg.ServerURL = fmt.Sprintf("http://localhost:%s", port)
 
