@@ -40,7 +40,7 @@ If a RepoSwarm installation is detected, its provider settings can be reused.
 A second setup keeps the saved arch-hub (and its GitHub token) unless you give a new one.
 --arch-hub "" drops them. It keeps the saved provider key too, if the provider stays the
 same (bedrock: also the auth method; litellm: also the proxy URL; a base URL added by
-hand: not kept, and its key neither). Setup names each line it drops.
+hand: not kept, and its key neither). Setup names each setting it drops.
 
 Examples:
   ask setup
@@ -264,14 +264,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		case "litellm":
 			if proxyURL == "" {
 				if savedProxyURL != "" {
-					proxyURL = valueOrDefault(promptString(reader, keepLabel("LiteLLM proxy URL", true), ""), savedProxyURL)
+					proxyURL = promptString(reader, keepLabel("LiteLLM proxy URL", true), "")
 				} else {
 					proxyURL = promptString(reader, "LiteLLM proxy URL", "http://localhost:4000")
 				}
 			}
 			if proxyKey == "" {
 				label := "LiteLLM API key (blank if none)"
-				if len(saved.keptKey(provider, "", proxyURL)) > 0 {
+				if len(saved.keptKey(provider, "", valueOrDefault(proxyURL, savedProxyURL))) > 0 {
 					label = keepLabel("LiteLLM API key", true)
 				}
 				proxyKey = promptString(reader, label, "")
@@ -285,11 +285,12 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// With no prompt and no flag, the saved key still needs its auth method or proxy.
+	// With no new one given, the saved key still needs its auth method or proxy.
 	if provider == "bedrock" && authMethod == "" {
 		authMethod = savedAuth
 	}
-	if provider == "litellm" && proxyURL == "" {
+	proxyKept := provider == "litellm" && proxyURL == "" && savedProxyURL != ""
+	if proxyKept {
 		proxyURL = savedProxyURL
 	}
 
@@ -310,7 +311,8 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		}
 		archHub = promptString(reader, label, "")
 	}
-	if archHub == "" && savedHub != "" {
+	hubKept := archHub == "" && savedHub != ""
+	if hubKept {
 		archHub = savedHub
 		output.Success("Kept the saved arch-hub (no new one given)")
 	}
@@ -323,14 +325,15 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	if cfg.Provider != nil {
 		oldProxyURL = cfg.Provider.ProxyURL
 	}
+	// A kept URL may hold a login. If config.json does not have it yet, it stays out.
 	configHub, configProxyURL := archHub, proxyURL
-	if saved.onlyInEnv("ARCH_HUB_URL", archHub, oldHub) {
+	if hubKept && archHub != oldHub {
 		configHub = ""
-		output.Warning("ARCH_HUB_URL stays in askbox.env only, config.json names no arch-hub")
+		warnSaved("ARCH_HUB_URL stays in askbox.env only, config.json names no arch-hub")
 	}
-	if saved.onlyInEnv("ANTHROPIC_BASE_URL", proxyURL, oldProxyURL) {
+	if proxyKept && proxyURL != oldProxyURL {
 		configProxyURL = ""
-		output.Warning("ANTHROPIC_BASE_URL stays in askbox.env only, config.json names no proxy URL")
+		warnSaved("ANTHROPIC_BASE_URL stays in askbox.env only, config.json names no proxy URL")
 	}
 	cfg.Provider = &config.ProviderConfig{
 		Name:       provider,
@@ -340,7 +343,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		ProxyURL:   configProxyURL,
 	}
 	if archHub == "" && oldHub != "" && !cmd.Flags().Changed("arch-hub") {
-		output.Warning("The arch-hub is dropped from config.json too: setup cannot tell if askbox.env has another one. Set it with --arch-hub.")
+		warnSaved("The arch-hub is dropped from config.json too: setup cannot tell if askbox.env has another one. Set it with --arch-hub.")
 	}
 	if configHub == "" {
 		cfg.ArchHub = nil
@@ -405,7 +408,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	}
 	output.Success(fmt.Sprintf("Env file written to %s", envPath))
 	if len(dropped) > 0 {
-		output.Warning("Not kept from the old askbox.env: " + strings.Join(dropped, ", "))
+		warnSaved("Not kept from the old askbox.env: " + strings.Join(dropped, ", "))
 	}
 
 	// Write docker-compose.yml

@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 
@@ -14,9 +15,9 @@ import (
 //   - Arch-hub: kept unless there is a new one (keptHub).
 //   - GitHub token: kept with its hub only (keptToken).
 //   - Provider key: kept with its provider, auth method and address only (keptKey, addKey).
-//   - No URL is copied from askbox.env to config.json (onlyInEnv).
+//   - A kept URL is not copied to config.json, which other users can read (runSetup).
 //   - A kept line is written back as it was (restoreLines).
-//   - Setup names every other line it leaves out (dropped).
+//   - Setup names every other setting it leaves out (dropped).
 type savedSetup map[string]config.EnvLine
 
 func (s savedSetup) value(name string) string {
@@ -157,8 +158,8 @@ func (s savedSetup) dropped(vars map[string]string) []string {
 	return names
 }
 
-// onlyInEnv reports whether url is known from the saved line name alone. It may hold a
-// login, and other users can read config.json, so it must stay out of there.
-func (s savedSetup) onlyInEnv(name, url, inConfig string) bool {
-	return url != "" && url == s.value(name) && url != inConfig
+// warnSaved tells what happens to saved settings, on stderr. Unlike output.Warning it
+// does so with --json too: what setup drops is gone.
+func warnSaved(msg string) {
+	fmt.Fprintf(os.Stderr, "⚠️  %s\n", msg)
 }
