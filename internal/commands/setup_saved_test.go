@@ -210,4 +210,12 @@ func TestSecondSetupNamesWhatItDrops(t *testing.T) {
 		runSetupCmd(t, "", "--non-interactive", "--provider", "bedrock")
 		wantLine(t, readText(t, envPath), "AWS_SESSION_TOKEN=FAKE-SESSION")
 	})
+
+	t.Run("an empty session token is none", func(t *testing.T) {
+		envPath := setupSandbox(t)
+		saveEarlierSetup(t, envPath, awsPair+"AWS_SESSION_TOKEN=\n",
+			&config.Config{Provider: &config.ProviderConfig{Name: "bedrock", AuthMethod: "access-keys"}})
+		runSetupCmd(t, "", "--non-interactive", "--provider", "bedrock")
+		wantLine(t, readText(t, envPath), "AWS_SECRET_ACCESS_KEY=FAKE-KEY")
+	})
 }
