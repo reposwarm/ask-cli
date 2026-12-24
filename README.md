@@ -83,7 +83,7 @@ With a provider set by `ask setup`, an alias becomes that provider's ID form:
 Any other value is sent unchanged (for example a `global.anthropic.*` Bedrock ID, or a LiteLLM model name).
 askbox answers 400 unless the value is an alias or an ID from the table in askbox's own provider form, equals its `MODEL_ID` or `ANTHROPIC_MODEL`, or is listed in its `ASKBOX_ALLOWED_MODELS`.
 With no provider set (a remote askbox), aliases are sent as typed and askbox turns them into its own ID form, so prefer an alias there.
-Bedrock `us.` IDs work in US regions only.
+Outside the US and Canada a Bedrock `us.` ID from this table needs a current askbox, which sends that model's profile for its own AWS region; an older askbox sends the `us.` ID as it is, and it works only in US and Canadian regions.
 
 If your saved config or `~/.ask/askbox.env` still names a retired model (such as `claude-sonnet-4-20250514`),
 `ask` prints a warning. It never rewrites your files: re-run `ask setup` or `ask config set model sonnet`.
