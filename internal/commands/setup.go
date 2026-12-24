@@ -304,8 +304,9 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		savedHub = cfg.ArchHub.URL
 	}
 	if archHub == "" && cmd.Flags().Changed("arch-hub") {
-		// --arch-hub "" asks for no hub.
+		// --arch-hub "" asks for no hub, and no token for one.
 		savedHub, cfg.ArchHub = "", nil
+		delete(savedEnv, "GITHUB_TOKEN")
 	}
 	if archHub == "" && !setupNonInterFlag && !output.AgentMode {
 		output.Info("")

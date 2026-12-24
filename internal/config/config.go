@@ -302,14 +302,14 @@ func LoadAskboxEnv() (map[string]string, error) {
 	return parseRawEnvFile(string(data)), nil
 }
 
-// EnvValue is the plain value of a raw env file value: without its quotes, or
-// without the comment behind it.
+// EnvValue is the plain value of a raw env file value: without the comment
+// behind it and without its quotes. A # inside the quotes is no comment.
 func EnvValue(raw string) string {
 	if v := unquote(raw); v != raw {
 		return v
 	}
 	v, _, _ := strings.Cut(raw, " #")
-	return strings.TrimSpace(v)
+	return unquote(strings.TrimSpace(v))
 }
 
 // DetectRepoSwarmConfig looks for RepoSwarm config in the current directory tree.
