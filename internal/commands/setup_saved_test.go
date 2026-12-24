@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/reposwarm/ask-cli/internal/config"
+	"github.com/reposwarm/ask-cli/internal/output"
 )
 
 // saveEarlierSetup writes the files an earlier setup, or a hand edit, left behind.
@@ -304,4 +305,38 @@ func TestSecondSetupWithUnreadableHub(t *testing.T) {
 			wantText(t, printed, "The arch-hub is dropped from config.json too")
 		})
 	}
+}
+
+// config.json gets a URL the user gives, also when askbox.env has the same one.
+func TestSecondSetupSavesGivenURLs(t *testing.T) {
+	const hub, proxy = "https://gitlab.com/o/new.git", "http://p:4000"
+	tests := []struct {
+		name, stdin string
+		args        []string
+	}{
+		{"flags", "", []string{"--non-interactive", "--provider", "litellm", "--arch-hub", hub, "--proxy-url", proxy}},
+		{"typed", proxy + "\n\n\n" + hub + "\n\n", []string{"--provider", "litellm"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL="+proxy+"\nARCH_HUB_URL="+hub+"\n",
+				&config.Config{ArchHub: &config.ArchHubConfig{URL: testHub}})
+			runSetupCmd(t, tt.stdin, tt.args...)
+			cfg := config.LoadFile()
+			if cfg.ArchHub == nil || cfg.ArchHub.URL != hub || cfg.Provider.ProxyURL != proxy {
+				t.Errorf("config.json has not the given URLs:\n%s", readText(t, config.Path()))
+			}
+		})
+	}
+}
+
+func TestSecondSetupNamesWhatItDropsWithJSON(t *testing.T) {
+	envPath := setupSandbox(t)
+	t.Cleanup(func() { output.JSONMode = false })
+	saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nARCH_HUB_URL=\"https://gitlab.com/o/h.git\n",
+		&config.Config{ArchHub: &config.ArchHubConfig{URL: testHub}})
+	printed := runSetupCmd(t, "", "--json", "--non-interactive", "--provider", "anthropic")
+	wantText(t, printed, "Not kept from the old askbox.env: ANTHROPIC_API_KEY")
+	wantText(t, printed, "The arch-hub is dropped from config.json too")
 }
