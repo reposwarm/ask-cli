@@ -202,7 +202,7 @@ ask logs -f            # Follow logs
 - `~/.ask/askbox.env` — Provider credentials (mode 0600)
 - `~/.ask/docker-compose.yml` — Docker Compose for askbox
 
-A second `ask setup` offers the saved provider, region and model at their prompts, and Enter keeps them. A model that `ask` knows to be retired, or a value that is not valid, is not offered. A value you changed in `askbox.env` comes before the one in `config.json`, but a model changed there is offered only if it is a Claude model ID, as other text may be a secret. If you change the provider, a saved model is offered only if it is an alias. With `--non-interactive` or `--for-agent` there are no prompts, so give the values again.
+A second `ask setup` offers the saved provider, region and model at their prompts, and Enter keeps them. A model that `ask` knows to be retired, or a value that is not valid, is not offered. A value you changed in `askbox.env` comes before the one in `config.json`, but a model changed there is offered only if it is an alias or looks like a Claude model ID, as other text may be a secret. If you change the provider, a saved model is offered only if it is an alias. With `--non-interactive` or `--for-agent` there are no prompts, so give the values again.
 
 A second `ask setup` writes these files anew. From the old `askbox.env` it keeps, when you give no new one:
 - the arch-hub. If `askbox.env` has none, the one in `config.json`. `--arch-hub ""` drops it.

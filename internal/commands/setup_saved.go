@@ -63,26 +63,31 @@ func (s savedSetup) region(old config.ProviderConfig) string {
 	return ""
 }
 
-// claudeID is what a Claude model ID looks like. Other text in ANTHROPIC_MODEL may be a
-// secret, and an offered model goes to the screen and to config.json.
-var claudeID = regexp.MustCompile(`^[a-z0-9.:/-]*claude-[a-z0-9.:-]+$`)
+// claudeID is what a Claude model ID looks like, such as vertex_ai/claude-x. Other text
+// in ANTHROPIC_MODEL may be a secret, and an offered model goes to the screen and to
+// config.json.
+var claudeID = regexp.MustCompile(`^([a-z0-9_.:-]+/)*[a-z0-9_.:-]*claude-[a-z0-9.:-]+(\[1m\])?$`)
 
 // model returns the saved model if it fits provider, else "". An alias fits every
 // provider, a full ID only the provider it was saved with.
 func (s savedSetup) model(old config.ProviderConfig, provider string) string {
 	model, savedWith := old.Model, old.Name
 
-	// Another Claude ID in askbox.env comes first: the user changed it there.
+	// Another Claude ID or alias in askbox.env comes first: the user changed it there.
 	id, askboxProvider := s.value("ANTHROPIC_MODEL"), s.provider(old)
-	if claudeID.MatchString(id) && canUse(askboxProvider, id) && id != config.ResolveModelAlias(askboxProvider, model) {
+	isModel := isAlias(id) || (claudeID.MatchString(id) && canUse(askboxProvider, id))
+	if isModel && id != config.ResolveModelAlias(askboxProvider, model) {
 		model, savedWith = id, askboxProvider
 	}
 
-	isAlias := slices.Contains(config.AliasNames(), model)
-	if isAlias || (savedWith == provider && canUse(provider, model)) {
+	if isAlias(model) || (savedWith == provider && canUse(provider, model)) {
 		return model
 	}
 	return ""
+}
+
+func isAlias(model string) bool {
+	return slices.Contains(config.AliasNames(), model)
 }
 
 // canUse reports whether provider can take the full model ID id.
@@ -92,7 +97,7 @@ func canUse(provider, id string) bool {
 	}
 	switch provider {
 	case "anthropic":
-		return !strings.Contains(id, "anthropic.")
+		return !strings.Contains(id, "anthropic.") && !strings.HasPrefix(id, "arn:")
 	case "bedrock":
 		return !strings.HasPrefix(id, "claude-")
 	}
