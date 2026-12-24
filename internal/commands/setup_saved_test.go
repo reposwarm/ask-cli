@@ -38,7 +38,6 @@ func TestSecondSetupReadsQuotedLines(t *testing.T) {
 		{"double quotes", `ARCH_HUB_URL="` + hub + `" # was "` + oldHub + `"`, hub},
 		{"a # in the quotes", "ARCH_HUB_URL='" + hub + " #x' # c", hub + " #x"},
 		{"a $ in single quotes", "ARCH_HUB_URL='https://gitlab.com/$grp/h.git'", "https://gitlab.com/$grp/h.git"},
-		{"text behind the quotes", "ARCH_HUB_URL='" + hub + "'x", ""},
 		{"a variable", "ARCH_HUB_URL=https://gitlab.com/$grp/h.git", ""},
 	}
 	for _, tt := range tests {
@@ -144,7 +143,7 @@ func TestSecondSetupDropsKeyWithoutItsAddress(t *testing.T) {
 			[]string{"--provider", "anthropic"}, []string{"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"}},
 		{"bedrock behind a gateway", "CLAUDE_PROVIDER=bedrock\nANTHROPIC_BEDROCK_BASE_URL=http://gw.corp:8080\nAWS_BEARER_TOKEN_BEDROCK=FAKE\n", "api-keys",
 			[]string{"--provider", "bedrock"}, []string{"ANTHROPIC_BEDROCK_BASE_URL", "AWS_BEARER_TOKEN_BEDROCK"}},
-		{"litellm, proxy line not readable", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL='http://p:4000'x\nLITELLM_API_KEY=FAKE\n", "",
+		{"litellm, proxy line not readable", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL=http://$p:4000\nLITELLM_API_KEY=FAKE\n", "",
 			[]string{"--provider", "litellm"}, []string{"ANTHROPIC_BASE_URL (setup cannot read it for certain)", "LITELLM_API_KEY"}},
 		{"litellm, another proxy", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL=http://p:4000\nLITELLM_API_KEY=FAKE\n", "",
 			[]string{"--provider", "litellm", "--proxy-url", "http://other:4000"}, []string{"LITELLM_API_KEY"}},
@@ -252,8 +251,10 @@ func TestSecondSetupWithOddLines(t *testing.T) {
 			[]string{"ARCH_HUB_URL=" + hubB, "GITHUB_TOKEN=TOKB"}, []string{hubA}},
 		{"settings inside a quote over many lines", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nARCH_HUB_URL=" + hubA + "\nGITHUB_TOKEN=TOKA\nNOTE='old\nARCH_HUB_URL=" + hubB + "\n'\n",
 			nil, []string{hubA, hubB, "TOKA", "FAKE"}},
-		{"the same, with an escaped quote", "CLAUDE_PROVIDER=anthropic\nARCH_HUB_URL=" + hubA + "\nGITHUB_TOKEN=TOKA\nNOTE='it\\'s old\nARCH_HUB_URL=" + hubB + "\n'\n",
+		{"the same, with an escaped quote", "CLAUDE_PROVIDER=anthropic\nARCH_HUB_URL=" + hubA + "\nGITHUB_TOKEN=TOKA\nNOTE='it\\'s old\nARCH_HUB_URL=" + hubB + "'\n",
 			nil, []string{hubA, hubB, "TOKA"}},
+		{"two settings on one line", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nNOTE='x' ANTHROPIC_BASE_URL=http://gw:1\n",
+			nil, []string{"FAKE"}},
 		{"no closing quote", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nARCH_HUB_URL='" + hubA + "\n",
 			nil, []string{hubA, "FAKE"}},
 		{"a lower-case name is no problem", "CLAUDE_PROVIDER=anthropic\nhttp_proxy=x\nANTHROPIC_API_KEY=FAKE\n",
@@ -274,6 +275,26 @@ func TestSecondSetupWithOddLines(t *testing.T) {
 			if len(tt.want) == 0 {
 				wantText(t, printed, "Not kept from the old askbox.env: ")
 			}
+		})
+	}
+}
+
+// The hub in config.json may be an old one, so it goes too, and setup says so.
+func TestSecondSetupWithUnreadableHub(t *testing.T) {
+	for name, line := range map[string]string{
+		"a variable in the hub":      "ARCH_HUB_URL=https://gitlab.com/$grp/h.git",
+		"hub behind another setting": "NOTE='x' ARCH_HUB_URL=https://gitlab.com/o/new.git",
+		"no hub, a line of text":     "my notes",
+	} {
+		t.Run(name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=anthropic\n"+line+"\n", &config.Config{ArchHub: &config.ArchHubConfig{URL: testHub}})
+			printed := runSetupCmd(t, "", "--non-interactive", "--provider", "anthropic")
+			wantNoText(t, readText(t, envPath), "ARCH_HUB_URL")
+			if hub := config.LoadFile().ArchHub; hub != nil {
+				t.Errorf("config.json still has hub %q", hub.URL)
+			}
+			wantText(t, printed, "The arch-hub is dropped from config.json too")
 		})
 	}
 }
