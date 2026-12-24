@@ -340,3 +340,125 @@ func TestSecondSetupNamesWhatItDropsWithJSON(t *testing.T) {
 	wantText(t, printed, "Not kept from the old askbox.env: ANTHROPIC_API_KEY")
 	wantText(t, printed, "The arch-hub is dropped from config.json too")
 }
+
+func TestSecondSetupWithOnlyEnterChangesNothing(t *testing.T) {
+	const hub = "\nhttps://gitlab.com/o/hub.git\n"
+	firstSetups := map[string]string{ // what the user types
+		"anthropic":           "1\nFAKE-KEY\nopus" + hub,
+		"litellm":             "3\nhttp://proxy:4000\nFAKE-KEY\nmy-model" + hub,
+		"bedrock iam-role":    "2\neu-west-1\n1\nglobal.anthropic.claude-sonnet-5-5" + hub,
+		"bedrock access-keys": "2\neu-west-1\n2\nFAKE-ID\nFAKE-SECRET\nopus" + hub,
+		"bedrock profile":     "2\nus-gov-west-1\n3\nteam\nopus" + hub,
+		"bedrock api-keys":    "2\neu-west-1\n4\nFAKE-KEY\nhaiku" + hub,
+	}
+	for name, typed := range firstSetups {
+		t.Run(name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			runSetupCmd(t, typed)
+			env, cfg := readText(t, envPath), readText(t, config.Path())
+
+			printed := runSetupCmd(t, strings.Repeat("\n", 10))
+
+			if got := readText(t, envPath); got != env {
+				t.Errorf("askbox.env is now:\n%s\nwas:\n%s", got, env)
+			}
+			if got := readText(t, config.Path()); got != cfg {
+				t.Errorf("config.json is now:\n%s\nwas:\n%s", got, cfg)
+			}
+			provider, _, _ := strings.Cut(name, " ")
+			wantText(t, printed, "Provider [1/2/3] (Enter keeps "+provider+"): ")
+		})
+	}
+}
+
+// The user presses Enter at every prompt, or picks another provider first.
+func TestSecondSetupOffersSavedValues(t *testing.T) {
+	bedrock := config.ProviderConfig{Name: "bedrock", Region: "eu-west-1", AuthMethod: "iam-role", Model: "opus"}
+	const bedrockEnv = "CLAUDE_PROVIDER=bedrock\nAWS_REGION=eu-west-1\nANTHROPIC_MODEL=us.anthropic.claude-opus-5-5\n"
+	tests := []struct {
+		name   string
+		env    string // askbox.env before
+		saved  config.ProviderConfig
+		choice string // typed at the provider prompt
+		want   []string
+	}{
+		{"region and model changed in askbox.env",
+			"CLAUDE_PROVIDER=bedrock\nAWS_REGION='us-west-2' # new\nANTHROPIC_MODEL=us.anthropic.claude-haiku-5-5\n", bedrock, "",
+			[]string{"AWS_REGION='us-west-2' # new", "ANTHROPIC_MODEL=us.anthropic.claude-haiku-5-5"}},
+		{"provider changed in askbox.env", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\n", bedrock, "",
+			[]string{"CLAUDE_PROVIDER=anthropic", "ANTHROPIC_API_KEY=FAKE", "ANTHROPIC_MODEL=claude-opus-5-5"}},
+		{"no askbox.env", "", bedrock, "",
+			[]string{"CLAUDE_PROVIDER=bedrock", "AWS_REGION=eu-west-1", "ANTHROPIC_MODEL=us.anthropic.claude-opus-5-5"}},
+
+		{"an alias fits another provider", bedrockEnv, bedrock, "anthropic",
+			[]string{"ANTHROPIC_MODEL=claude-opus-5-5"}},
+		{"a full ID does not", "CLAUDE_PROVIDER=litellm\nANTHROPIC_MODEL=my-model\n",
+			config.ProviderConfig{Name: "litellm", Model: "my-model"}, "bedrock",
+			[]string{"ANTHROPIC_MODEL=us.anthropic.claude-sonnet-5-5"}},
+		{"an ID in the form of another provider", "CLAUDE_PROVIDER=bedrock\nANTHROPIC_MODEL=claude-opus-5-5\n",
+			config.ProviderConfig{Name: "bedrock"}, "",
+			[]string{"ANTHROPIC_MODEL=us.anthropic.claude-sonnet-5-5"}},
+
+		{"a retired model", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_MODEL=claude-3-opus-20240229\n",
+			config.ProviderConfig{Name: "anthropic", Model: "claude-3-opus-20240229"}, "",
+			[]string{"ANTHROPIC_MODEL=claude-sonnet-5-5"}},
+		{"an alias whose old ID is retired", "CLAUDE_PROVIDER=bedrock\nANTHROPIC_MODEL=us.anthropic.claude-opus-4-20250514-v1:0\n", bedrock, "",
+			[]string{"ANTHROPIC_MODEL=us.anthropic.claude-opus-5-5"}},
+		{"provider changed in askbox.env, but not the model", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_MODEL=us.anthropic.claude-opus-5-5\n", bedrock, "",
+			[]string{"ANTHROPIC_MODEL=claude-opus-5-5"}},
+		{"a LiteLLM model with a space", "CLAUDE_PROVIDER=litellm\nANTHROPIC_MODEL=my model\n",
+			config.ProviderConfig{Name: "litellm", Model: "my model"}, "",
+			[]string{"ANTHROPIC_MODEL=my model"}},
+		{"a key in the place of the model", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_MODEL=sk-ant-FAKE\n",
+			config.ProviderConfig{Name: "anthropic", Model: "opus"}, "",
+			[]string{"ANTHROPIC_MODEL=claude-opus-5-5"}},
+		{"a login in the place of the model", "CLAUDE_PROVIDER=litellm\nANTHROPIC_MODEL=http://u:FAKE@h/claude-x\n",
+			config.ProviderConfig{Name: "litellm"}, "",
+			[]string{"ANTHROPIC_MODEL=claude-sonnet-5-5"}},
+		{"a URL in the place of the model", "CLAUDE_PROVIDER=litellm\nANTHROPIC_MODEL=https://fake.h/claude-x\n",
+			config.ProviderConfig{Name: "litellm"}, "",
+			[]string{"ANTHROPIC_MODEL=claude-sonnet-5-5"}},
+		{"a long-context model set in askbox.env", "CLAUDE_PROVIDER=litellm\nANTHROPIC_MODEL=vertex_ai/claude-opus-5-5[1m]\n",
+			config.ProviderConfig{Name: "litellm", Model: "sonnet"}, "",
+			[]string{"ANTHROPIC_MODEL=vertex_ai/claude-opus-5-5[1m]"}},
+		{"an alias set in askbox.env", "CLAUDE_PROVIDER=bedrock\nANTHROPIC_MODEL=haiku\n", bedrock, "",
+			[]string{"ANTHROPIC_MODEL=us.anthropic.claude-haiku-5-5"}},
+		{"a Bedrock ARN for anthropic", "CLAUDE_PROVIDER=anthropic\n",
+			config.ProviderConfig{Name: "anthropic", Model: "arn:aws:bedrock:us-east-1:1:application-inference-profile/ab"}, "",
+			[]string{"ANTHROPIC_MODEL=claude-sonnet-5-5"}},
+		{"names setup does not know", "CLAUDE_PROVIDER=bedrok\nAWS_REGION=nowhere\n",
+			config.ProviderConfig{Name: "bedrok"}, "",
+			[]string{"CLAUDE_PROVIDER=anthropic"}},
+		{"an auth method and region setup does not know", "CLAUDE_PROVIDER=bedrock\nAWS_REGION=nowhere\n",
+			config.ProviderConfig{Name: "bedrock", Region: "nowhere", AuthMethod: "access_keys"}, "",
+			[]string{"CLAUDE_PROVIDER=bedrock", "AWS_REGION=us-east-1"}},
+		// config.json and the screen must not get the second setting.
+		{"two settings on one line",
+			"CLAUDE_PROVIDER=bedrock\nAWS_REGION=eu-west-1 A_KEY=FAKE\nANTHROPIC_MODEL=opus A_KEY=FAKE\n",
+			config.ProviderConfig{Name: "bedrock"}, "",
+			[]string{"AWS_REGION=us-east-1", "ANTHROPIC_MODEL=us.anthropic.claude-sonnet-5-5"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			saveEarlierSetup(t, envPath, tt.env, &config.Config{Provider: &tt.saved})
+
+			printed := runSetupCmd(t, tt.choice+strings.Repeat("\n", 10))
+
+			env := readText(t, envPath)
+			for _, line := range tt.want {
+				wantLine(t, env, line)
+			}
+			wantNoText(t, printed+readText(t, config.Path()), "FAKE")
+			wantNoText(t, printed+readText(t, config.Path()), "access_keys")
+		})
+	}
+}
+
+func TestFirstSetupOffersTheDefaults(t *testing.T) {
+	setupSandbox(t)
+	printed := runSetupCmd(t, "bedrock\n\n\n\n\n")
+	for _, prompt := range []string{"Provider [1/2/3]: ", "AWS Region [us-east-1]: ", "Auth method [1/2/3/4]: ", "Model [sonnet]: "} {
+		wantText(t, printed, prompt)
+	}
+}

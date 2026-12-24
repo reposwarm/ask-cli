@@ -202,6 +202,8 @@ ask logs -f            # Follow logs
 - `~/.ask/askbox.env` — Provider credentials (mode 0600)
 - `~/.ask/docker-compose.yml` — Docker Compose for askbox
 
+A second `ask setup` offers the saved provider, region and model at their prompts, and Enter keeps them. A model that `ask` knows to be retired, or a value that is not valid, is not offered. A value you changed in `askbox.env` comes before the one in `config.json`, but a model changed there is offered only if it is an alias or looks like a Claude model ID, as other text may be a secret. If you change the provider, a saved model is offered only if it is an alias. With `--non-interactive` or `--for-agent` there are no prompts, so give the values again.
+
 A second `ask setup` writes these files anew. From the old `askbox.env` it keeps, when you give no new one:
 - the arch-hub. If `askbox.env` has none, the one in `config.json`. `--arch-hub ""` drops it.
 - the GitHub token, with its arch-hub only. A token from `--github-token`, `GITHUB_TOKEN`, RepoSwarm, or (for a github.com hub) `GH_TOKEN` comes first.
@@ -209,7 +211,7 @@ A second `ask setup` writes these files anew. From the old `askbox.env` it keeps
 
 Setup drops every other line, such as `ARCH_HUB_ALLOWED_URLS`, and names each setting it dropped (by its line number if its name is not like `SOME_NAME`). It does not name comments, the earlier of two lines with one name, or a setting that got a new value, from you or from a prompt's default.
 It also drops, and names, a line it cannot read for certain: put a value with a `$` in single quotes. If a line has no name, a quoted value has no clear end (no closing quote, text behind it, or a backslash in it), or there is an unusual space (such as a no-break space), it keeps nothing from `askbox.env`. When it cannot read the arch-hub, it drops the one in `config.json` too, as that may be an old one. To drop a key yourself, delete its line before you run setup.
-Setup copies nothing from `askbox.env` to `config.json`, as other users can read that file. So an arch-hub or proxy URL that you changed in `askbox.env` is kept there only, and `ask config show` then shows none, until you give it to setup.
+Setup copies no key and no URL from `askbox.env` to `config.json`, as other users can read that file. So an arch-hub or proxy URL that you changed in `askbox.env` is kept there only, and `ask config show` then shows none, until you give it to setup.
 
 Config is stored at `~/.config/ask/config.json`.
 

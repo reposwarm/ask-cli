@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/reposwarm/ask-cli/internal/config"
 )
@@ -15,6 +16,7 @@ import (
 //   - Arch-hub: kept unless there is a new one (keptHub).
 //   - GitHub token: kept with its hub only (keptToken).
 //   - Provider key: kept with its provider, auth method and address only (keptKey, addKey).
+//   - Provider, region and model: offered at their prompts, if valid (provider, region, model).
 //   - A kept URL is not copied to config.json, which other users can read (runSetup).
 //   - A kept line is written back as it was (restoreLines).
 //   - Setup names every other setting it leaves out (dropped).
@@ -36,6 +38,70 @@ func (s savedSetup) allUnreadable() bool {
 		}
 	}
 	return len(s) > 0
+}
+
+// provider returns the saved provider, or "" if there is none that setup knows. As for
+// the hub, askbox.env comes before config.json (old).
+func (s savedSetup) provider(old config.ProviderConfig) string {
+	for _, name := range []string{s.value("CLAUDE_PROVIDER"), old.Name} {
+		if slices.Contains(providerNames, name) {
+			return name
+		}
+	}
+	return ""
+}
+
+var awsRegion = regexp.MustCompile(`^[a-z]+(-[a-z]+)+-[0-9]+$`)
+
+// region returns the saved AWS region, or "" if there is none that looks like one.
+func (s savedSetup) region(old config.ProviderConfig) string {
+	for _, name := range []string{s.value("AWS_REGION"), old.Region} {
+		if awsRegion.MatchString(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// claudeID is what a Claude model ID looks like, such as vertex_ai/claude-x. Other text
+// in ANTHROPIC_MODEL may be a secret, and an offered model goes to the screen and to
+// config.json.
+var claudeID = regexp.MustCompile(`^([a-z0-9_.:-]+/)*[a-z0-9_.:-]*claude-[a-z0-9.:-]+(\[1m\])?$`)
+
+// model returns the saved model if it fits provider, else "". An alias fits every
+// provider, a full ID only the provider it was saved with.
+func (s savedSetup) model(old config.ProviderConfig, provider string) string {
+	model, savedWith := old.Model, old.Name
+
+	// Another Claude ID or alias in askbox.env comes first: the user changed it there.
+	id, askboxProvider := s.value("ANTHROPIC_MODEL"), s.provider(old)
+	isModel := isAlias(id) || (claudeID.MatchString(id) && canUse(askboxProvider, id))
+	if isModel && id != config.ResolveModelAlias(askboxProvider, model) {
+		model, savedWith = id, askboxProvider
+	}
+
+	if isAlias(model) || (savedWith == provider && canUse(provider, model)) {
+		return model
+	}
+	return ""
+}
+
+func isAlias(model string) bool {
+	return slices.Contains(config.AliasNames(), model)
+}
+
+// canUse reports whether provider can take the full model ID id.
+func canUse(provider, id string) bool {
+	if config.IsRetiredModel(id) || strings.ContainsAny(id, "\r\n") {
+		return false
+	}
+	switch provider {
+	case "anthropic":
+		return !strings.Contains(id, "anthropic.") && !strings.HasPrefix(id, "arn:")
+	case "bedrock":
+		return !strings.HasPrefix(id, "claude-")
+	}
+	return true
 }
 
 // keptHub returns the saved arch-hub. askbox.env comes first: that is where a user
