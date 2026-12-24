@@ -44,7 +44,9 @@ Configures the LLM provider, starts askbox via Docker, and connects the CLI.
 
 If a RepoSwarm installation is detected, its provider settings can be reused.
 
-A second setup keeps the saved arch-hub (and its GitHub token) unless you give a new one.
+A second setup offers the saved provider, region and model at their prompts; Enter keeps
+them. With --non-interactive or --for-agent, give them again.
+It keeps the saved arch-hub (and its GitHub token) unless you give a new one.
 --arch-hub "" drops them. It keeps the saved provider key too, if the provider stays the
 same (bedrock: also the auth method; litellm: also the proxy URL; a base URL added by
 hand: not kept, and its key neither). Setup names each setting it drops.
