@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -26,6 +27,12 @@ var (
 	setupGitHubTokenFlag string
 	setupNonInterFlag    bool
 	setupSkipDockerFlag  bool
+)
+
+// The names setup knows. Its prompts and a reused RepoSwarm config give no others.
+var (
+	providerNames = []string{"anthropic", "bedrock", "litellm"}
+	authMethods   = []string{"iam-role", "access-keys", "profile", "api-keys"}
 )
 
 var setupCmd = &cobra.Command{
@@ -68,6 +75,13 @@ func init() {
 }
 
 func runSetup(cmd *cobra.Command, args []string) error {
+	if err := checkName("--provider", setupProviderFlag, providerNames); err != nil {
+		return err
+	}
+	if err := checkName("--auth", setupAuthFlag, authMethods); err != nil {
+		return err
+	}
+
 	// File only: setup sets ServerURL itself, so ASK_SERVER_URL is not needed.
 	// A config.json that cannot be parsed is an error, before any prompt or
 	// write: saving over it would lose the settings it still holds.
@@ -456,6 +470,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		output.Info("     ask refresh --url https://github.com/org/arch-hub.git")
 	}
 	return nil
+}
+
+// checkName returns an error if value is given and is not one of names.
+func checkName(flag, value string, names []string) error {
+	if value == "" || slices.Contains(names, value) {
+		return nil
+	}
+	return fmt.Errorf("unknown %s %q (valid: %s)", flag, value, strings.Join(names, ", "))
 }
 
 // buildEnvVars creates the environment variables for the askbox container.
