@@ -63,34 +63,36 @@ func (s savedSetup) region(old config.ProviderConfig) string {
 	return ""
 }
 
+// claudeID is what a Claude model ID looks like. Other text in ANTHROPIC_MODEL may be a
+// secret, and an offered model goes to the screen and to config.json.
+var claudeID = regexp.MustCompile(`^[a-z0-9.:/-]*claude-[a-z0-9.:-]+$`)
+
 // model returns the saved model if it fits provider, else "". An alias fits every
 // provider, a full ID only the provider it was saved with.
 func (s savedSetup) model(old config.ProviderConfig, provider string) string {
 	model, savedWith := old.Model, old.Name
-	if id := s.value("ANTHROPIC_MODEL"); id != "" {
-		savedWith = s.provider(old)
-		if id != config.ResolveModelAlias(savedWith, model) {
-			model = id // changed in askbox.env
-		}
+
+	// Another Claude ID in askbox.env comes first: the user changed it there.
+	id, askboxProvider := s.value("ANTHROPIC_MODEL"), s.provider(old)
+	if claudeID.MatchString(id) && canUse(askboxProvider, id) && id != config.ResolveModelAlias(askboxProvider, model) {
+		model, savedWith = id, askboxProvider
 	}
-	if slices.Contains(config.AliasNames(), model) {
+
+	isAlias := slices.Contains(config.AliasNames(), model)
+	if isAlias || (savedWith == provider && canUse(provider, model)) {
 		return model
 	}
-	if savedWith != provider || !validModelID(provider, model) {
-		return ""
-	}
-	return model
+	return ""
 }
 
-// validModelID reports whether id can work with provider. With a space or a = in it,
-// it may hold a piece of another setting.
-func validModelID(provider, id string) bool {
-	if config.IsRetiredModel(id) || strings.ContainsAny(id, "= \t\r\n") {
+// canUse reports whether provider can take the full model ID id.
+func canUse(provider, id string) bool {
+	if config.IsRetiredModel(id) || strings.ContainsAny(id, "\r\n") {
 		return false
 	}
 	switch provider {
 	case "anthropic":
-		return !strings.Contains(id, "anthropic.") && !strings.HasPrefix(id, "arn:")
+		return !strings.Contains(id, "anthropic.")
 	case "bedrock":
 		return !strings.HasPrefix(id, "claude-")
 	}
