@@ -131,3 +131,36 @@ func TestSecondSetupAsksForGitHubToken(t *testing.T) {
 		})
 	}
 }
+
+// A key goes only to the address it was saved with. Setup keeps an address for litellm only.
+func TestSecondSetupDropsKeyWithoutItsAddress(t *testing.T) {
+	tests := []struct {
+		name string
+		env  string
+		auth string
+		args []string
+		want []string // names setup says it dropped
+	}{
+		{"anthropic behind a gateway", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_BASE_URL=http://gw.corp:8080\nANTHROPIC_API_KEY=FAKE\n", "",
+			[]string{"--provider", "anthropic"}, []string{"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"}},
+		{"bedrock behind a gateway", "CLAUDE_PROVIDER=bedrock\nANTHROPIC_BEDROCK_BASE_URL=http://gw.corp:8080\nAWS_BEARER_TOKEN_BEDROCK=FAKE\n", "api-keys",
+			[]string{"--provider", "bedrock"}, []string{"ANTHROPIC_BEDROCK_BASE_URL", "AWS_BEARER_TOKEN_BEDROCK"}},
+		{"litellm, proxy line not readable", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL='http://p:4000\nLITELLM_API_KEY=FAKE\n", "",
+			[]string{"--provider", "litellm"}, []string{"ANTHROPIC_BASE_URL (setup cannot read its line)", "LITELLM_API_KEY"}},
+		{"litellm, another proxy", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL=http://p:4000\nLITELLM_API_KEY=FAKE\n", "",
+			[]string{"--provider", "litellm", "--proxy-url", "http://other:4000"}, []string{"LITELLM_API_KEY"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			provider := tt.args[1]
+			saveEarlierSetup(t, envPath, tt.env, &config.Config{Provider: &config.ProviderConfig{Name: provider, AuthMethod: tt.auth}})
+
+			printed := runSetupCmd(t, "", append([]string{"--non-interactive"}, tt.args...)...)
+
+			wantNoText(t, readText(t, envPath), "FAKE")
+			wantNoText(t, printed, "FAKE")
+			wantText(t, printed, "Not kept from the old askbox.env: "+strings.Join(tt.want, ", "))
+		})
+	}
+}
