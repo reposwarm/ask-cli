@@ -347,18 +347,13 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		output.Success(fmt.Sprintf("Kept the saved %s (same provider, no new one given)", strings.Join(kept, " and ")))
 	}
 
-	savedToken := saved.keptToken(archHub)
-	useGHToken := os.Getenv("GH_TOKEN") != "" && strings.Contains(archHub, "github.com") // newer, used below
-	if envVars["GITHUB_TOKEN"] == "" && savedToken != "" && !useGHToken {
-		envVars["GITHUB_TOKEN"] = savedToken
-		output.Success("Kept the saved GITHUB_TOKEN (arch-hub not changed)")
-	}
-
 	// Ensure GITHUB_TOKEN is set for private GitHub arch-hub repos
-	if archHub != "" && strings.Contains(archHub, "github.com") && envVars["GITHUB_TOKEN"] == "" {
+	onGitHub := strings.Contains(archHub, "github.com")
+	savedToken := saved.keptToken(archHub)
+	if (onGitHub || savedToken != "") && envVars["GITHUB_TOKEN"] == "" {
 		// Try harder: check all common locations
 		ghToken := os.Getenv("GITHUB_TOKEN")
-		if ghToken == "" {
+		if ghToken == "" && onGitHub {
 			ghToken = os.Getenv("GH_TOKEN")
 		}
 		if ghToken == "" {
@@ -367,18 +362,24 @@ func runSetup(cmd *cobra.Command, args []string) error {
 				ghToken = rsVars["GITHUB_TOKEN"]
 			}
 		}
-		if ghToken != "" {
-			envVars["GITHUB_TOKEN"] = ghToken
-		} else if !setupNonInterFlag && !output.AgentMode {
-			output.Warning("Your arch-hub appears to be on GitHub but no GITHUB_TOKEN was found.")
-			output.Info("  Private repos need a token for cloning.")
-			ghToken = promptString(reader, "GitHub Token (blank to skip)", "")
-			if ghToken != "" {
-				envVars["GITHUB_TOKEN"] = ghToken
+		if ghToken == "" && !setupNonInterFlag && !output.AgentMode {
+			label := keepLabel("GitHub Token", true)
+			if savedToken == "" {
+				output.Warning("Your arch-hub appears to be on GitHub but no GITHUB_TOKEN was found.")
+				output.Info("  Private repos need a token for cloning.")
+				label = "GitHub Token (blank to skip)"
 			}
-		} else {
+			ghToken = promptString(reader, label, "")
+		} else if ghToken == "" && savedToken == "" {
 			output.Warning("No GITHUB_TOKEN found — private arch-hub repos will fail to clone.")
 			output.Info("  Set it with: echo 'GITHUB_TOKEN=ghp_xxx' >> " + filepath.Join(dataDir, "askbox.env"))
+		}
+		if ghToken == "" && savedToken != "" {
+			ghToken = savedToken
+			output.Success("Kept the saved GITHUB_TOKEN (arch-hub not changed)")
+		}
+		if ghToken != "" {
+			envVars["GITHUB_TOKEN"] = ghToken
 		}
 	}
 
