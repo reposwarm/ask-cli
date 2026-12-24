@@ -75,10 +75,11 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	// What an earlier setup saved for askbox. This run writes that file anew.
-	savedEnv, err := config.LoadAskboxEnv()
+	savedLines, err := config.LoadAskboxEnv()
 	if err != nil {
 		return err
 	}
+	saved := savedSetup(savedLines)
 	reader := bufio.NewReader(os.Stdin)
 
 	provider := setupProviderFlag
@@ -194,16 +195,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("--provider is required in non-interactive mode")
 	}
 
-	// The saved keys may be used again only with the provider they were saved for.
-	var savedKeys map[string]string
-	if config.EnvValue(savedEnv["CLAUDE_PROVIDER"]) == provider {
-		savedKeys = savedEnv
-	}
 	savedAuth := ""
 	if cfg.Provider != nil && cfg.Provider.Name == provider {
 		savedAuth = cfg.Provider.AuthMethod
 	}
-	savedProxyURL := config.EnvValue(savedKeys["ANTHROPIC_BASE_URL"])
+	savedProxyURL := ""
+	if saved.value("CLAUDE_PROVIDER") == provider {
+		savedProxyURL = saved.value("ANTHROPIC_BASE_URL")
+	}
 
 	// Provider-specific prompts
 	if !setupNonInterFlag && !output.AgentMode {
@@ -232,46 +231,47 @@ func runSetup(cmd *cobra.Command, args []string) error {
 				}, defaultAuth)
 			}
 
+			hasSavedKey := len(saved.keptKey(provider, authMethod, "")) > 0
 			switch authMethod {
 			case "access-keys":
-				savedID := config.EnvValue(savedKeys["AWS_ACCESS_KEY_ID"])
-				if config.EnvValue(savedKeys["AWS_SECRET_ACCESS_KEY"]) == "" {
-					savedID = "" // of no use without its secret
-				}
 				if awsKey == "" {
-					awsKey = promptString(reader, keepLabel("AWS Access Key ID", savedID), "")
+					awsKey = promptString(reader, keepLabel("AWS Access Key ID", hasSavedKey), "")
 				}
-				keepPair := awsKey == "" && savedID != ""
+				keepPair := awsKey == "" && hasSavedKey
 				if awsSecret == "" && !keepPair {
 					awsSecret = promptString(reader, "AWS Secret Access Key", "")
 				}
 			case "profile":
 				if awsProfile == "" {
-					awsProfile = promptString(reader, "AWS Profile name", valueOrDefault(config.EnvValue(savedKeys["AWS_PROFILE"]), "default"))
+					defaultProfile := "default"
+					if hasSavedKey {
+						defaultProfile = saved.value("AWS_PROFILE")
+					}
+					awsProfile = promptString(reader, "AWS Profile name", defaultProfile)
 				}
 			case "api-keys":
 				if bedrockAPIKey == "" {
-					bedrockAPIKey = promptString(reader, keepLabel("Bedrock API Key", savedKeys["AWS_BEARER_TOKEN_BEDROCK"]), "")
+					bedrockAPIKey = promptString(reader, keepLabel("Bedrock API Key", hasSavedKey), "")
 				}
 			}
 
 		case "anthropic":
 			if apiKey == "" {
-				apiKey = promptString(reader, keepLabel("Anthropic API Key", savedKeys["ANTHROPIC_API_KEY"]), "")
+				apiKey = promptString(reader, keepLabel("Anthropic API Key", len(saved.keptKey(provider, "", "")) > 0), "")
 			}
 
 		case "litellm":
 			if proxyURL == "" {
 				if savedProxyURL != "" {
-					proxyURL = valueOrDefault(promptString(reader, keepLabel("LiteLLM proxy URL", savedProxyURL), ""), savedProxyURL)
+					proxyURL = valueOrDefault(promptString(reader, keepLabel("LiteLLM proxy URL", true), ""), savedProxyURL)
 				} else {
 					proxyURL = promptString(reader, "LiteLLM proxy URL", "http://localhost:4000")
 				}
 			}
 			if proxyKey == "" {
 				label := "LiteLLM API key (blank if none)"
-				if config.EnvValue(savedKeys["LITELLM_API_KEY"]) != "" && proxyURL == savedProxyURL {
-					label = "LiteLLM API key (Enter keeps the saved one)"
+				if len(saved.keptKey(provider, "", proxyURL)) > 0 {
+					label = keepLabel("LiteLLM API key", true)
 				}
 				proxyKey = promptString(reader, label, "")
 			}
@@ -297,22 +297,15 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	}
 
 	// ── Step 3: Arch-hub URL ──
-	// askbox.env comes first: that is where a user moves askbox to another hub.
-	savedEnvHub := config.EnvValue(savedEnv["ARCH_HUB_URL"])
-	savedHub := savedEnvHub
-	if savedHub == "" && cfg.ArchHub != nil {
-		savedHub = cfg.ArchHub.URL
-	}
-	if archHub == "" && cmd.Flags().Changed("arch-hub") {
-		// --arch-hub "" asks for no hub, and no token for one.
-		savedHub, cfg.ArchHub = "", nil
-		delete(savedEnv, "GITHUB_TOKEN")
+	savedHub := saved.keptHub(cfg)
+	if cmd.Flags().Changed("arch-hub") {
+		savedHub = "" // --arch-hub "" asks for no hub
 	}
 	if archHub == "" && !setupNonInterFlag && !output.AgentMode {
 		output.Info("")
 		label := "Arch-hub git URL (blank to skip)"
 		if savedHub != "" {
-			label = "Arch-hub git URL (Enter keeps the saved one)"
+			label = keepLabel("Arch-hub git URL", true)
 		}
 		archHub = promptString(reader, label, "")
 	}
@@ -329,7 +322,9 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		Model:      model,
 		ProxyURL:   proxyURL,
 	}
-	if archHub != "" && (cfg.ArchHub == nil || cfg.ArchHub.URL != archHub) {
+	if archHub == "" {
+		cfg.ArchHub = nil
+	} else if cfg.ArchHub == nil || cfg.ArchHub.URL != archHub {
 		cfg.ArchHub = &config.ArchHubConfig{URL: archHub}
 	}
 	cfg.ServerURL = fmt.Sprintf("http://localhost:%s", port)
@@ -348,15 +343,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	// Write askbox.env (secrets go here, NOT in config.json)
 	envVars := buildEnvVars(provider, region, authMethod, model, apiKey, awsKey, awsSecret, awsProfile, bedrockAPIKey, proxyURL, proxyKey, archHub)
 
-	if kept := keepSavedKey(envVars, savedKeys, authMethod); kept != "" {
-		output.Success(fmt.Sprintf("Kept the saved %s (same provider, no new one given)", kept))
+	if kept := saved.addKey(envVars, saved.keptKey(provider, authMethod, proxyURL)); len(kept) > 0 {
+		output.Success(fmt.Sprintf("Kept the saved %s (same provider, no new one given)", strings.Join(kept, " and ")))
 	}
 
-	// The saved GitHub token belongs to the hub it was saved with. GH_TOKEN, used below
-	// for a github.com hub, is newer.
-	useGHToken := os.Getenv("GH_TOKEN") != "" && strings.Contains(archHub, "github.com")
-	if envVars["GITHUB_TOKEN"] == "" && config.EnvValue(savedEnv["GITHUB_TOKEN"]) != "" && archHub == savedEnvHub && !useGHToken {
-		envVars["GITHUB_TOKEN"] = savedEnv["GITHUB_TOKEN"]
+	savedToken := saved.keptToken(archHub)
+	useGHToken := os.Getenv("GH_TOKEN") != "" && strings.Contains(archHub, "github.com") // newer, used below
+	if envVars["GITHUB_TOKEN"] == "" && savedToken != "" && !useGHToken {
+		envVars["GITHUB_TOKEN"] = savedToken
 		output.Success("Kept the saved GITHUB_TOKEN (arch-hub not changed)")
 	}
 
@@ -388,11 +382,16 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	dropped := saved.dropped(envVars)
+	saved.restoreLines(envVars)
 	envPath := filepath.Join(dataDir, "askbox.env")
 	if err := writeEnvFile(envPath, envVars); err != nil {
 		return fmt.Errorf("write env file: %w", err)
 	}
 	output.Success(fmt.Sprintf("Env file written to %s", envPath))
+	if len(dropped) > 0 {
+		output.Warning("Not kept from the old askbox.env: " + strings.Join(dropped, ", "))
+	}
 
 	// Write docker-compose.yml
 	composePath := filepath.Join(dataDir, "docker-compose.yml")
@@ -514,40 +513,6 @@ func buildEnvVars(provider, region, authMethod, model, apiKey, awsKey, awsSecret
 	return vars
 }
 
-// keepSavedKey copies the saved credential into vars when setup got no new one.
-// saved must be from the same provider. It returns the names of what it kept.
-func keepSavedKey(vars, saved map[string]string, authMethod string) string {
-	var names []string
-	switch vars["CLAUDE_PROVIDER"] {
-	case "anthropic":
-		names = []string{"ANTHROPIC_API_KEY"}
-	case "litellm":
-		// A key must not go to another proxy than the one it was given for.
-		if vars["ANTHROPIC_BASE_URL"] == config.EnvValue(saved["ANTHROPIC_BASE_URL"]) {
-			names = []string{"LITELLM_API_KEY"}
-		}
-	case "bedrock":
-		switch authMethod {
-		case "access-keys":
-			names = []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"}
-		case "profile":
-			names = []string{"AWS_PROFILE"}
-		case "api-keys":
-			names = []string{"AWS_BEARER_TOKEN_BEDROCK"}
-		}
-	}
-	// All or nothing: a new key ID must not get the old secret.
-	for _, name := range names {
-		if vars[name] != "" || config.EnvValue(saved[name]) == "" {
-			return ""
-		}
-	}
-	for _, name := range names {
-		vars[name] = saved[name]
-	}
-	return strings.Join(names, " and ")
-}
-
 func writeEnvFile(path string, vars map[string]string) error {
 	var lines []string
 	// Write in deterministic order
@@ -614,11 +579,11 @@ func checkDocker() bool {
 // ── Interactive prompts ──
 
 // keepLabel tells the user that Enter keeps a saved value, without showing it.
-func keepLabel(label, saved string) string {
-	if config.EnvValue(saved) == "" {
-		return label
+func keepLabel(label string, hasSaved bool) string {
+	if hasSaved {
+		label += " (Enter keeps the saved one)"
 	}
-	return label + " (Enter keeps the saved one)"
+	return label
 }
 
 func promptString(reader *bufio.Reader, label, defaultVal string) string {

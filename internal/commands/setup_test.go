@@ -234,10 +234,10 @@ func TestSecondSetupHubAndTokenEdges(t *testing.T) {
 			args: []string{"--arch-hub", ""}, gone: "SAVED"},
 		{name: "neither are quotes with a comment behind them",
 			env: "ARCH_HUB_URL='" + gitlab + "' # moved\n", configHub: testHub,
-			want: []string{"ARCH_HUB_URL=" + gitlab}, wantHub: gitlab},
+			want: []string{"ARCH_HUB_URL='" + gitlab + "' # moved"}, wantHub: gitlab},
 		{name: "a comment is not part of the hub",
 			env: "ARCH_HUB_URL=" + gitlab + " # moved\n", configHub: testHub,
-			want: []string{"ARCH_HUB_URL=" + gitlab}, wantHub: gitlab},
+			want: []string{"ARCH_HUB_URL=" + gitlab + " # moved"}, wantHub: gitlab},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
