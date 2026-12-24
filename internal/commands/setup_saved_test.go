@@ -164,3 +164,50 @@ func TestSecondSetupDropsKeyWithoutItsAddress(t *testing.T) {
 		})
 	}
 }
+
+// What setup does not keep is lost with the old file, so it must say so.
+func TestSecondSetupNamesWhatItDrops(t *testing.T) {
+	awsPair := "CLAUDE_PROVIDER=bedrock\nAWS_ACCESS_KEY_ID=FAKE-ID\nAWS_SECRET_ACCESS_KEY=FAKE-KEY\n"
+	tests := []struct {
+		name string
+		env  string
+		args []string
+		want string
+	}{
+		{"AWS pair with no config.json", awsPair, []string{"--provider", "bedrock"},
+			"AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY"},
+		{"lines added by hand", "CLAUDE_PROVIDER=anthropic\nARCH_HUB_ALLOWED_URLS=x\n", []string{"--provider", "anthropic"},
+			"ARCH_HUB_ALLOWED_URLS"},
+		// The text may be part of a secret, so setup gives the line number only.
+		{"a line with no name", "CLAUDE_PROVIDER=anthropic\nFAKE-KEY\nfakeKey==\n", []string{"--provider", "anthropic"},
+			"line 2 (setup cannot read it), line 3 (setup cannot read it)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			if err := os.WriteFile(envPath, []byte(tt.env), 0600); err != nil {
+				t.Fatal(err)
+			}
+			printed := runSetupCmd(t, "", append([]string{"--non-interactive"}, tt.args...)...)
+			wantText(t, printed, "Not kept from the old askbox.env: "+tt.want+"\n")
+			wantNoText(t, strings.ToUpper(printed), "FAKE")
+			wantNoText(t, readText(t, envPath), "FAKE")
+		})
+	}
+
+	t.Run("a comment is no key", func(t *testing.T) {
+		envPath := setupSandbox(t)
+		saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=# put key\n", &config.Config{})
+		printed := runSetupCmd(t, "", "--non-interactive", "--provider", "anthropic")
+		wantNoText(t, readText(t, envPath), "ANTHROPIC_API_KEY")
+		wantNoText(t, printed, "ANTHROPIC_API_KEY")
+	})
+
+	t.Run("temporary AWS keys stay whole", func(t *testing.T) {
+		envPath := setupSandbox(t)
+		saveEarlierSetup(t, envPath, awsPair+"AWS_SESSION_TOKEN=FAKE-SESSION\n",
+			&config.Config{Provider: &config.ProviderConfig{Name: "bedrock", AuthMethod: "access-keys"}})
+		runSetupCmd(t, "", "--non-interactive", "--provider", "bedrock")
+		wantLine(t, readText(t, envPath), "AWS_SESSION_TOKEN=FAKE-SESSION")
+	})
+}
