@@ -23,12 +23,17 @@ func (s savedSetup) value(name string) string {
 	return s[name].Value
 }
 
+// has reports whether the line name sets anything, readable or not.
+func (s savedSetup) has(name string) bool {
+	return s[name].Value != "" || s[name].Unreadable
+}
+
 // keptHub returns the saved arch-hub. askbox.env comes first: that is where a user
 // moves askbox to another hub. If its line is unreadable, the hub in config.json may
 // be an old one, so no hub is kept.
 func (s savedSetup) keptHub(cfg *config.Config) string {
-	if hub := s["ARCH_HUB_URL"]; hub.Value != "" || hub.Unreadable {
-		return hub.Value
+	if s.has("ARCH_HUB_URL") {
+		return s.value("ARCH_HUB_URL")
 	}
 	if cfg.ArchHub != nil {
 		return cfg.ArchHub.URL
@@ -65,7 +70,7 @@ func (s savedSetup) keptKey(provider, authMethod, proxyURL string) []string {
 		names = []string{"LITELLM_API_KEY"}
 	case provider == "bedrock" && authMethod == "access-keys":
 		names = []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"}
-		if _, ok := s["AWS_SESSION_TOKEN"]; ok {
+		if s.has("AWS_SESSION_TOKEN") {
 			names = append(names, "AWS_SESSION_TOKEN") // the pair does not work without it
 		}
 	case provider == "bedrock" && authMethod == "profile":
@@ -100,8 +105,8 @@ var addressName = regexp.MustCompile(`_BASE_URL$|ENDPOINT_URL`)
 // hasAddress reports whether the saved key went to baseURL ("": the provider's own
 // address), and to no other address added by hand.
 func (s savedSetup) hasAddress(baseURL string) bool {
-	for name, line := range s {
-		if addressName.MatchString(name) && name != "ANTHROPIC_BASE_URL" && (line.Value != "" || line.Unreadable) {
+	for name := range s {
+		if addressName.MatchString(name) && name != "ANTHROPIC_BASE_URL" && s.has(name) {
 			return false
 		}
 	}
