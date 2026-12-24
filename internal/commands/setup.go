@@ -44,7 +44,9 @@ Configures the LLM provider, starts askbox via Docker, and connects the CLI.
 
 If a RepoSwarm installation is detected, its provider settings can be reused.
 
-A second setup keeps the saved arch-hub (and its GitHub token) unless you give a new one.
+A second setup offers the saved provider, region and model at their prompts; Enter keeps
+them. With --non-interactive or --for-agent, give them again.
+It keeps the saved arch-hub (and its GitHub token) unless you give a new one.
 --arch-hub "" drops them. It keeps the saved provider key too, if the provider stays the
 same (bedrock: also the auth method; litellm: also the proxy URL; a base URL added by
 hand: not kept, and its key neither). Setup names each setting it drops.
@@ -95,6 +97,10 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	saved := savedSetup(savedLines)
+	var oldProvider config.ProviderConfig
+	if cfg.Provider != nil {
+		oldProvider = *cfg.Provider
+	}
 	reader := bufio.NewReader(os.Stdin)
 
 	provider := setupProviderFlag
@@ -200,10 +206,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		output.Info("  3) litellm    — LiteLLM proxy (custom endpoint)")
 		output.Info("")
 
-		provider = promptChoice(reader, "Provider [1/2/3]", map[string]string{
+		label, defaultProvider := "Provider [1/2/3]", "anthropic"
+		if savedProvider := saved.provider(oldProvider); savedProvider != "" {
+			label, defaultProvider = fmt.Sprintf("%s (Enter keeps %s)", label, savedProvider), savedProvider
+		}
+		provider = promptChoice(reader, label, map[string]string{
 			"1": "anthropic", "2": "bedrock", "3": "litellm",
 			"anthropic": "anthropic", "bedrock": "bedrock", "litellm": "litellm",
-		}, "anthropic")
+		}, defaultProvider)
 	}
 
 	if provider == "" {
@@ -211,8 +221,8 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	}
 
 	savedAuth := ""
-	if cfg.Provider != nil && cfg.Provider.Name == provider {
-		savedAuth = cfg.Provider.AuthMethod
+	if oldProvider.Name == provider && slices.Contains(authMethods, oldProvider.AuthMethod) {
+		savedAuth = oldProvider.AuthMethod
 	}
 	savedProxyURL := ""
 	if saved.value("CLAUDE_PROVIDER") == provider {
@@ -224,7 +234,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		switch provider {
 		case "bedrock":
 			if region == "" {
-				region = promptString(reader, "AWS Region", "us-east-1")
+				region = promptString(reader, "AWS Region", valueOrDefault(saved.region(oldProvider), "us-east-1"))
 			}
 			if authMethod == "" {
 				output.Info("")
@@ -295,7 +305,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		if model == "" {
 			output.Info("")
 			output.Info("  Model aliases: " + strings.Join(config.AliasNames(), ", "))
-			model = promptString(reader, "Model", config.DefaultModelAlias)
+			model = promptString(reader, "Model", valueOrDefault(saved.model(oldProvider, provider), config.DefaultModelAlias))
 		}
 	}
 
@@ -332,12 +342,9 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	}
 
 	// ── Step 4: Save config ──
-	var oldHub, oldProxyURL string
+	var oldHub string
 	if cfg.ArchHub != nil {
 		oldHub = cfg.ArchHub.URL
-	}
-	if cfg.Provider != nil {
-		oldProxyURL = cfg.Provider.ProxyURL
 	}
 	// A kept URL may hold a login. If config.json does not have it yet, it stays out.
 	configHub, configProxyURL := archHub, proxyURL
@@ -345,7 +352,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		configHub = ""
 		warnSaved("ARCH_HUB_URL stays in askbox.env only, config.json names no arch-hub")
 	}
-	if proxyKept && proxyURL != oldProxyURL {
+	if proxyKept && proxyURL != oldProvider.ProxyURL {
 		configProxyURL = ""
 		warnSaved("ANTHROPIC_BASE_URL stays in askbox.env only, config.json names no proxy URL")
 	}
