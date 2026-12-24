@@ -174,8 +174,8 @@ func TestSecondSetupKeepsArchHub(t *testing.T) {
 		}
 		runSetupCmd(t, "", noFlag...)
 		wantLine(t, readText(t, envPath), "ARCH_HUB_URL="+moved)
-		if got := config.LoadFile().ArchHub.URL; got != moved {
-			t.Errorf("config.json has hub %q, want %q", got, moved)
+		if hub := config.LoadFile().ArchHub; hub != nil {
+			t.Errorf("config.json still has hub %q", hub.URL)
 		}
 	})
 
@@ -234,10 +234,10 @@ func TestSecondSetupHubAndTokenEdges(t *testing.T) {
 			args: []string{"--arch-hub", ""}, gone: "SAVED"},
 		{name: "neither are quotes with a comment behind them",
 			env: "ARCH_HUB_URL='" + gitlab + "' # moved\n", configHub: testHub,
-			want: []string{"ARCH_HUB_URL='" + gitlab + "' # moved"}, wantHub: gitlab},
+			want: []string{"ARCH_HUB_URL='" + gitlab + "' # moved"}},
 		{name: "a comment is not part of the hub",
 			env: "ARCH_HUB_URL=" + gitlab + " # moved\n", configHub: testHub,
-			want: []string{"ARCH_HUB_URL=" + gitlab + " # moved"}, wantHub: gitlab},
+			want: []string{"ARCH_HUB_URL=" + gitlab + " # moved"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

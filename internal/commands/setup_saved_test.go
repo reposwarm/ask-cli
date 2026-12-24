@@ -30,21 +30,22 @@ func wantText(t *testing.T, text, part string) {
 func TestSecondSetupReadsQuotedLines(t *testing.T) {
 	const oldHub, hub = "https://gitlab.com/o/old.git", "https://gitlab.com/o/new.git"
 	tests := []struct {
-		name    string
-		line    string // the ARCH_HUB_URL line in askbox.env
-		wantHub string // in config.json after; "" means the line is left out
+		name      string
+		line      string // the ARCH_HUB_URL line in askbox.env
+		configHub string // before
+		wantHub   string // in config.json after; "" means the line is left out
 	}{
-		{"a quote in the comment", "ARCH_HUB_URL='" + hub + "' # was '" + oldHub + "'", hub},
-		{"double quotes", `ARCH_HUB_URL="` + hub + `" # was "` + oldHub + `"`, hub},
-		{"a # in the quotes", "ARCH_HUB_URL='" + hub + " #x' # c", hub + " #x"},
-		{"a $ in single quotes", "ARCH_HUB_URL='https://gitlab.com/$grp/h.git'", "https://gitlab.com/$grp/h.git"},
-		{"a variable", "ARCH_HUB_URL=https://gitlab.com/$grp/h.git", ""},
+		{"a quote in the comment", "ARCH_HUB_URL='" + hub + "' # was '" + oldHub + "'", hub, hub},
+		{"double quotes", `ARCH_HUB_URL="` + hub + `" # was "` + oldHub + `"`, hub, hub},
+		{"a # in the quotes", "ARCH_HUB_URL='" + hub + " #x' # c", hub + " #x", hub + " #x"},
+		{"a $ in single quotes", "ARCH_HUB_URL='https://gitlab.com/$grp/h.git'", "https://gitlab.com/$grp/h.git", "https://gitlab.com/$grp/h.git"},
+		{"a variable", "ARCH_HUB_URL=https://gitlab.com/$grp/h.git", oldHub, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			envPath := setupSandbox(t)
 			saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER='anthropic' # not 'litellm'\nANTHROPIC_API_KEY=FAKE-KEY\n"+tt.line+"\n",
-				&config.Config{ArchHub: &config.ArchHubConfig{URL: oldHub}})
+				&config.Config{ArchHub: &config.ArchHubConfig{URL: tt.configHub}})
 
 			printed := runSetupCmd(t, "", "--non-interactive", "--provider", "anthropic")
 
@@ -67,44 +68,47 @@ func TestSecondSetupReadsQuotedLines(t *testing.T) {
 	}
 }
 
-// askbox.env has mode 0600, config.json 0644. A login must not move to the looser file.
-func TestSecondSetupKeepsLoginsOutOfConfig(t *testing.T) {
+// askbox.env has mode 0600, config.json 0644. No value may move to the looser file.
+func TestSecondSetupCopiesNothingToConfig(t *testing.T) {
 	hubs := map[string]string{
-		"user and password":  "https://x:HUBSECRET@github.com/o/hub2.git",
-		"token as the user":  "https://HUBSECRET@github.com/o/hub2.git",
-		"token in the query": "https://gitlab.com/o/hub2.git?private_token=HUBSECRET",
-		"ssh password":       "ssh://git:HUBSECRET@gitlab.com/o/hub2.git",
+		"user and password":        "https://x:HUBSECRET@github.com/o/hub2.git",
+		"token in the path":        "https://git.corp/HUBSECRET/hub2.git",
+		"two lines run together":   "https://github.com/o/a.gitGITHUB_TOKEN=HUBSECRET",
+		"two settings on one line": "https://github.com/o/a.git GITHUB_TOKEN=HUBSECRET",
 	}
 	for name, hub := range hubs {
-		t.Run(name, func(t *testing.T) {
-			envPath := setupSandbox(t)
-			const proxy = "http://u:PROXYSECRET@p:4000"
-			saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL="+proxy+"\nLITELLM_API_KEY=KEYSECRET\nARCH_HUB_URL="+hub+"\n",
-				&config.Config{
-					Provider: &config.ProviderConfig{Name: "litellm", ProxyURL: "http://p:4000"},
-					ArchHub:  &config.ArchHubConfig{URL: testHub},
-				})
+		for _, mode := range []string{"--non-interactive", "--for-agent"} {
+			t.Run(name+" "+mode, func(t *testing.T) {
+				envPath := setupSandbox(t)
+				const proxy = "http://u:PROXYSECRET@p:4000"
+				saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL="+proxy+"\nLITELLM_API_KEY=KEYSECRET\nARCH_HUB_URL="+hub+"\n",
+					&config.Config{
+						Provider: &config.ProviderConfig{Name: "litellm", ProxyURL: "http://p:4000"},
+						ArchHub:  &config.ArchHubConfig{URL: testHub},
+					})
 
-			printed := runSetupCmd(t, "", "--non-interactive", "--provider", "litellm")
+				printed := runSetupCmd(t, "", mode, "--provider", "litellm")
 
-			env := readText(t, envPath)
-			wantLine(t, env, "ARCH_HUB_URL="+hub)
-			wantLine(t, env, "ANTHROPIC_BASE_URL="+proxy)
-			wantLine(t, env, "LITELLM_API_KEY=KEYSECRET")
-			wantNoText(t, readText(t, config.Path()), "SECRET")
-			wantNoText(t, readText(t, config.Path()), testHub) // askbox does not use it any more
-			wantNoText(t, printed, "SECRET")
-			wantText(t, printed, "ARCH_HUB_URL may hold a login")
-			wantText(t, printed, "ANTHROPIC_BASE_URL may hold a login")
-		})
+				env := readText(t, envPath)
+				wantLine(t, env, "ARCH_HUB_URL="+hub)
+				wantLine(t, env, "ANTHROPIC_BASE_URL="+proxy)
+				wantLine(t, env, "LITELLM_API_KEY=KEYSECRET")
+				wantNoText(t, readText(t, config.Path()), "SECRET")
+				wantNoText(t, readText(t, config.Path()), testHub) // askbox does not use it any more
+				wantNoText(t, printed, "SECRET")
+				wantText(t, printed, "ARCH_HUB_URL stays in askbox.env only")
+				wantText(t, printed, "ANTHROPIC_BASE_URL stays in askbox.env only")
+			})
+		}
 	}
 
-	t.Run("the git user of an ssh URL is no login", func(t *testing.T) {
+	t.Run("a saved AWS profile is not shown", func(t *testing.T) {
 		envPath := setupSandbox(t)
-		const hub = "git@gitlab.com:o/hub.git"
-		saveEarlierSetup(t, envPath, "ARCH_HUB_URL="+hub+"\n", &config.Config{})
-		runSetupCmd(t, "", "--non-interactive", "--provider", "anthropic")
-		wantText(t, readText(t, config.Path()), hub)
+		const line = "AWS_PROFILE=team AWS_SECRET_ACCESS_KEY=FAKESECRET"
+		saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=bedrock\n"+line+"\n", &config.Config{})
+		printed := runSetupCmd(t, "", "--provider", "bedrock", "--auth", "profile")
+		wantLine(t, readText(t, envPath), line)
+		wantNoText(t, printed, "SECRET")
 	})
 }
 
@@ -254,6 +258,9 @@ func TestSecondSetupWithOddLines(t *testing.T) {
 		{"the same, with an escaped quote", "CLAUDE_PROVIDER=anthropic\nARCH_HUB_URL=" + hubA + "\nGITHUB_TOKEN=TOKA\nNOTE='it\\'s old\nARCH_HUB_URL=" + hubB + "'\n",
 			nil, []string{hubA, hubB, "TOKA"}},
 		{"two settings on one line", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nNOTE='x' ANTHROPIC_BASE_URL=http://gw:1\n",
+			nil, []string{"FAKE"}},
+		// Docker Compose skips such a space and then reads the quotes.
+		{"a no-break space before the quotes", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nNOTE=\u00a0'x' ANTHROPIC_BASE_URL=http://gw:1\n",
 			nil, []string{"FAKE"}},
 		{"no closing quote", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nARCH_HUB_URL='" + hubA + "\n",
 			nil, []string{hubA, "FAKE"}},
