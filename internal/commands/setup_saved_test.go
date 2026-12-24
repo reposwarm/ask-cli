@@ -64,7 +64,7 @@ func TestSecondSetupReadsQuotedLines(t *testing.T) {
 				return
 			}
 			wantNoText(t, env, "ARCH_HUB_URL")
-			wantText(t, printed, "ARCH_HUB_URL (setup cannot read its line)")
+			wantText(t, printed, "ARCH_HUB_URL (setup cannot read it for certain)")
 		})
 	}
 }
@@ -146,7 +146,7 @@ func TestSecondSetupDropsKeyWithoutItsAddress(t *testing.T) {
 		{"bedrock behind a gateway", "CLAUDE_PROVIDER=bedrock\nANTHROPIC_BEDROCK_BASE_URL=http://gw.corp:8080\nAWS_BEARER_TOKEN_BEDROCK=FAKE\n", "api-keys",
 			[]string{"--provider", "bedrock"}, []string{"ANTHROPIC_BEDROCK_BASE_URL", "AWS_BEARER_TOKEN_BEDROCK"}},
 		{"litellm, proxy line not readable", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL='http://p:4000\nLITELLM_API_KEY=FAKE\n", "",
-			[]string{"--provider", "litellm"}, []string{"ANTHROPIC_BASE_URL (setup cannot read its line)", "LITELLM_API_KEY"}},
+			[]string{"--provider", "litellm"}, []string{"ANTHROPIC_BASE_URL (setup cannot read it for certain)", "LITELLM_API_KEY"}},
 		{"litellm, another proxy", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL=http://p:4000\nLITELLM_API_KEY=FAKE\n", "",
 			[]string{"--provider", "litellm", "--proxy-url", "http://other:4000"}, []string{"LITELLM_API_KEY"}},
 	}
@@ -179,8 +179,8 @@ func TestSecondSetupNamesWhatItDrops(t *testing.T) {
 		{"lines added by hand", "CLAUDE_PROVIDER=anthropic\nARCH_HUB_ALLOWED_URLS=x\n", []string{"--provider", "anthropic"},
 			"ARCH_HUB_ALLOWED_URLS"},
 		// The text may be part of a secret, so setup gives the line number only.
-		{"a line with no name", "CLAUDE_PROVIDER=anthropic\nFAKE-KEY\nfakeKey==\n", []string{"--provider", "anthropic"},
-			"line 2 (setup cannot read it), line 3 (setup cannot read it)"},
+		{"a line with no name", "CLAUDE_PROVIDER=anthropic\nFAKEKEY\nfakeKey==\n", []string{"--provider", "anthropic"},
+			"line 2 (setup cannot read it for certain), line 3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,6 +194,20 @@ func TestSecondSetupNamesWhatItDrops(t *testing.T) {
 			wantNoText(t, readText(t, envPath), "FAKE")
 		})
 	}
+
+	t.Run("an unreadable line that a prompt default replaces", func(t *testing.T) {
+		envPath := setupSandbox(t)
+		saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL=http://p:4000/$team\n", &config.Config{})
+		printed := runSetupCmd(t, "\n\n\n\n", "--provider", "litellm")
+		wantText(t, printed, "Not kept from the old askbox.env: ANTHROPIC_BASE_URL (setup cannot read it for certain)")
+	})
+
+	t.Run("a key that starts with #", func(t *testing.T) {
+		envPath := setupSandbox(t)
+		saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=#abc\n", &config.Config{})
+		printed := runSetupCmd(t, "", "--non-interactive", "--provider", "anthropic")
+		wantText(t, printed, "Not kept from the old askbox.env: ANTHROPIC_API_KEY (setup cannot read it for certain)")
+	})
 
 	t.Run("a comment is no key", func(t *testing.T) {
 		envPath := setupSandbox(t)
@@ -218,4 +232,43 @@ func TestSecondSetupNamesWhatItDrops(t *testing.T) {
 		runSetupCmd(t, "", "--non-interactive", "--provider", "bedrock")
 		wantLine(t, readText(t, envPath), "AWS_SECRET_ACCESS_KEY=FAKE-KEY")
 	})
+}
+
+// One line that setup misreads could name another provider, address or hub.
+func TestSecondSetupWithOddLines(t *testing.T) {
+	const hubA, hubB = "https://gitlab.com/o/a.git", "https://gitlab.com/o/b.git"
+	tests := []struct {
+		name string
+		env  string
+		want []string // lines of askbox.env after
+		gone []string
+	}{
+		{"address with a colon", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_BASE_URL: http://gw:1\nANTHROPIC_API_KEY=FAKE\n",
+			nil, []string{"FAKE"}},
+		{"address behind a byte order mark", "\ufeffANTHROPIC_BASE_URL=http://gw:1\nCLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\n",
+			nil, []string{"FAKE"}},
+		{"address taken from the shell", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_BASE_URL\nANTHROPIC_API_KEY=FAKE\n",
+			nil, []string{"FAKE"}},
+		{"second hub line with a colon", "ARCH_HUB_URL=" + hubA + "\nARCH_HUB_URL: " + hubB + "\nGITHUB_TOKEN=TOKB\n",
+			[]string{"ARCH_HUB_URL=" + hubB, "GITHUB_TOKEN=TOKB"}, []string{hubA}},
+		{"settings inside a quote over many lines", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nARCH_HUB_URL=" + hubA + "\nGITHUB_TOKEN=TOKA\nNOTE='old\nARCH_HUB_URL=" + hubB + "\n'\n",
+			nil, []string{hubA, hubB, "TOKA", "FAKE"}},
+		{"a lower-case name is no problem", "CLAUDE_PROVIDER=anthropic\nhttp_proxy=x\nANTHROPIC_API_KEY=FAKE\n",
+			[]string{"ANTHROPIC_API_KEY=FAKE"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			saveEarlierSetup(t, envPath, tt.env, &config.Config{})
+			printed := runSetupCmd(t, "", "--non-interactive", "--provider", "anthropic")
+			env := readText(t, envPath)
+			for _, line := range tt.want {
+				wantLine(t, env, line)
+			}
+			for _, text := range tt.gone {
+				wantNoText(t, env, text)
+			}
+			wantText(t, printed, "Not kept from the old askbox.env: ")
+		})
+	}
 }
