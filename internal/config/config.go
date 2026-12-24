@@ -286,6 +286,20 @@ func StaleModelWarnings(c *Config) []string {
 	return out
 }
 
+// LoadAskboxEnv reads the askbox env file that an earlier `ask setup` wrote.
+// A missing file gives no variables. A file that cannot be read is an error,
+// so the caller does not write a new one over the keys it holds.
+func LoadAskboxEnv() (map[string]string, error) {
+	data, err := os.ReadFile(filepath.Join(DataDir(), "askbox.env"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the saved askbox settings: %w", err)
+	}
+	return parseEnvFile(string(data)), nil
+}
+
 // DetectRepoSwarmConfig looks for RepoSwarm config in the current directory tree.
 // Returns provider env vars if found.
 func DetectRepoSwarmConfig() map[string]string {

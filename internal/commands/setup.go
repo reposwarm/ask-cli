@@ -37,6 +37,8 @@ Configures the LLM provider, starts askbox via Docker, and connects the CLI.
 
 If a RepoSwarm installation is detected, its provider settings can be reused.
 
+A second setup keeps the saved arch-hub (and its GitHub token) unless you give a new one.
+
 Examples:
   ask setup
   ask setup --provider bedrock --region us-east-1 --model sonnet
@@ -67,6 +69,11 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	// A config.json that cannot be parsed is an error, before any prompt or
 	// write: saving over it would lose the settings it still holds.
 	cfg, err := config.LoadFileForEdit()
+	if err != nil {
+		return err
+	}
+	// What an earlier setup saved for askbox. This run writes that file anew.
+	savedEnv, err := config.LoadAskboxEnv()
 	if err != nil {
 		return err
 	}
@@ -252,9 +259,22 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	}
 
 	// ── Step 3: Arch-hub URL ──
+	// askbox.env comes first: that is where a user moves askbox to another hub.
+	savedHub := savedEnv["ARCH_HUB_URL"]
+	if savedHub == "" && cfg.ArchHub != nil {
+		savedHub = cfg.ArchHub.URL
+	}
 	if archHub == "" && !setupNonInterFlag && !output.AgentMode {
 		output.Info("")
-		archHub = promptString(reader, "Arch-hub git URL (blank to skip)", "")
+		label := "Arch-hub git URL (blank to skip)"
+		if savedHub != "" {
+			label = "Arch-hub git URL (Enter keeps the saved one)"
+		}
+		archHub = promptString(reader, label, "")
+	}
+	if archHub == "" && savedHub != "" {
+		archHub = savedHub
+		output.Success("Kept the saved arch-hub (no new one given)")
 	}
 
 	// ── Step 4: Save config ──
@@ -265,7 +285,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		Model:      model,
 		ProxyURL:   proxyURL,
 	}
-	if archHub != "" {
+	if archHub != "" && (cfg.ArchHub == nil || cfg.ArchHub.URL != archHub) {
 		cfg.ArchHub = &config.ArchHubConfig{URL: archHub}
 	}
 	cfg.ServerURL = fmt.Sprintf("http://localhost:%s", port)
@@ -283,6 +303,12 @@ func runSetup(cmd *cobra.Command, args []string) error {
 
 	// Write askbox.env (secrets go here, NOT in config.json)
 	envVars := buildEnvVars(provider, region, authMethod, model, apiKey, awsKey, awsSecret, awsProfile, bedrockAPIKey, proxyURL, proxyKey, archHub)
+
+	// The saved GitHub token belongs to the saved hub. A token in the shell is newer.
+	if envVars["GITHUB_TOKEN"] == "" && os.Getenv("GH_TOKEN") == "" && savedEnv["GITHUB_TOKEN"] != "" && archHub == savedHub {
+		envVars["GITHUB_TOKEN"] = savedEnv["GITHUB_TOKEN"]
+		output.Success("Kept the saved GITHUB_TOKEN (same arch-hub)")
+	}
 
 	// Ensure GITHUB_TOKEN is set for private GitHub arch-hub repos
 	if archHub != "" && strings.Contains(archHub, "github.com") && envVars["GITHUB_TOKEN"] == "" {

@@ -138,7 +138,7 @@ ask refresh --url https://github.com/org/arch-hub.git
 ```
 
 askbox answers 400 to `--url` unless the URL is its own `ARCH_HUB_URL` or is listed in its `ARCH_HUB_ALLOWED_URLS` (comma-separated).
-`ask setup` writes `ARCH_HUB_URL` (from `--arch-hub`) to `~/.ask/askbox.env` and writes no `ARCH_HUB_ALLOWED_URLS`.
+`ask setup` writes `ARCH_HUB_URL` (from `--arch-hub`, else the saved one) to `~/.ask/askbox.env` and writes no `ARCH_HUB_ALLOWED_URLS`.
 To move a local askbox to another arch-hub, change `ARCH_HUB_URL` in `~/.ask/askbox.env`, then run `ask down` and `ask up`.
 
 ### Browse Results
@@ -201,6 +201,8 @@ ask logs -f            # Follow logs
 - `~/.config/ask/config.json` — CLI settings (no secrets)
 - `~/.ask/askbox.env` — Provider credentials (mode 0600)
 - `~/.ask/docker-compose.yml` — Docker Compose for askbox
+
+A second `ask setup` writes these files anew. It keeps the saved arch-hub, and the GitHub token saved with it, unless you give a new arch-hub.
 
 Config is stored at `~/.config/ask/config.json`.
 
