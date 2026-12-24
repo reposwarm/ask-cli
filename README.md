@@ -138,7 +138,7 @@ ask refresh --url https://github.com/org/arch-hub.git
 ```
 
 askbox answers 400 to `--url` unless the URL is its own `ARCH_HUB_URL` or is listed in its `ARCH_HUB_ALLOWED_URLS` (comma-separated).
-`ask setup` writes `ARCH_HUB_URL` (from `--arch-hub`) to `~/.ask/askbox.env` and writes no `ARCH_HUB_ALLOWED_URLS`.
+`ask setup` writes `ARCH_HUB_URL` (from `--arch-hub`, else the saved one) to `~/.ask/askbox.env` and writes no `ARCH_HUB_ALLOWED_URLS`.
 To move a local askbox to another arch-hub, change `ARCH_HUB_URL` in `~/.ask/askbox.env`, then run `ask down` and `ask up`.
 
 ### Browse Results
@@ -198,9 +198,18 @@ ask logs -f            # Follow logs
 ```
 
 `ask setup` writes:
-- `~/.config/ask/config.json` — CLI settings (no secrets)
+- `~/.config/ask/config.json` — CLI settings (no keys; a new arch-hub or proxy URL is saved as you give it, with any login in it)
 - `~/.ask/askbox.env` — Provider credentials (mode 0600)
 - `~/.ask/docker-compose.yml` — Docker Compose for askbox
+
+A second `ask setup` writes these files anew. From the old `askbox.env` it keeps, when you give no new one:
+- the arch-hub. If `askbox.env` has none, the one in `config.json`. `--arch-hub ""` drops it.
+- the GitHub token, with its arch-hub only. A token from `--github-token`, `GITHUB_TOKEN`, RepoSwarm, or (for a github.com hub) `GH_TOKEN` comes first.
+- the provider key, with its provider only. For `litellm` the proxy URL must also be the same. For `bedrock` the auth method must also be the same; setup saves it in `config.json`. If that file is gone or names another method or none, give the matching `--auth`, or the key is dropped. A key saved with a base URL you added by hand (such as `ANTHROPIC_BASE_URL` for `anthropic`) is dropped with that URL.
+
+Setup drops every other line, such as `ARCH_HUB_ALLOWED_URLS`, and names each setting it dropped (by its line number if its name is not like `SOME_NAME`). It does not name comments, the earlier of two lines with one name, or a setting that got a new value, from you or from a prompt's default.
+It also drops, and names, a line it cannot read for certain: put a value with a `$` in single quotes. If a line has no name, a quoted value has no clear end (no closing quote, text behind it, or a backslash in it), or there is an unusual space (such as a no-break space), it keeps nothing from `askbox.env`. When it cannot read the arch-hub, it drops the one in `config.json` too, as that may be an old one. To drop a key yourself, delete its line before you run setup.
+Setup copies nothing from `askbox.env` to `config.json`, as other users can read that file. So an arch-hub or proxy URL that you changed in `askbox.env` is kept there only, and `ask config show` then shows none, until you give it to setup.
 
 Config is stored at `~/.config/ask/config.json`.
 

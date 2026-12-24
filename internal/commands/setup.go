@@ -37,6 +37,11 @@ Configures the LLM provider, starts askbox via Docker, and connects the CLI.
 
 If a RepoSwarm installation is detected, its provider settings can be reused.
 
+A second setup keeps the saved arch-hub (and its GitHub token) unless you give a new one.
+--arch-hub "" drops them. It keeps the saved provider key too, if the provider stays the
+same (bedrock: also the auth method; litellm: also the proxy URL; a base URL added by
+hand: not kept, and its key neither). Setup names each setting it drops.
+
 Examples:
   ask setup
   ask setup --provider bedrock --region us-east-1 --model sonnet
@@ -70,6 +75,12 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// What an earlier setup saved for askbox. This run writes that file anew.
+	savedLines, err := config.LoadAskboxEnv()
+	if err != nil {
+		return err
+	}
+	saved := savedSetup(savedLines)
 	reader := bufio.NewReader(os.Stdin)
 
 	provider := setupProviderFlag
@@ -185,6 +196,15 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("--provider is required in non-interactive mode")
 	}
 
+	savedAuth := ""
+	if cfg.Provider != nil && cfg.Provider.Name == provider {
+		savedAuth = cfg.Provider.AuthMethod
+	}
+	savedProxyURL := ""
+	if saved.value("CLAUDE_PROVIDER") == provider {
+		savedProxyURL = saved.value("ANTHROPIC_BASE_URL")
+	}
+
 	// Provider-specific prompts
 	if !setupNonInterFlag && !output.AgentMode {
 		switch provider {
@@ -202,41 +222,59 @@ func runSetup(cmd *cobra.Command, args []string) error {
 				output.Info("  4) api-keys     — Bedrock API keys")
 				output.Info("")
 
-				authMethod = promptChoice(reader, "Auth method [1/2/3/4]", map[string]string{
+				label, defaultAuth := "Auth method [1/2/3/4]", "iam-role"
+				if savedAuth != "" {
+					label, defaultAuth = fmt.Sprintf("Auth method [1/2/3/4] (Enter keeps %s)", savedAuth), savedAuth
+				}
+				authMethod = promptChoice(reader, label, map[string]string{
 					"1": "iam-role", "2": "access-keys", "3": "profile", "4": "api-keys",
 					"iam-role": "iam-role", "access-keys": "access-keys", "profile": "profile", "api-keys": "api-keys",
-				}, "iam-role")
+				}, defaultAuth)
 			}
 
+			hasSavedKey := len(saved.keptKey(provider, authMethod, "")) > 0
 			switch authMethod {
 			case "access-keys":
 				if awsKey == "" {
-					awsKey = promptString(reader, "AWS Access Key ID", "")
+					awsKey = promptString(reader, keepLabel("AWS Access Key ID", hasSavedKey), "")
 				}
-				if awsSecret == "" {
+				keepPair := awsKey == "" && hasSavedKey
+				if awsSecret == "" && !keepPair {
 					awsSecret = promptString(reader, "AWS Secret Access Key", "")
 				}
 			case "profile":
 				if awsProfile == "" {
-					awsProfile = promptString(reader, "AWS Profile name", "default")
+					defaultProfile := "default"
+					if hasSavedKey {
+						defaultProfile = ""
+					}
+					awsProfile = promptString(reader, keepLabel("AWS Profile name", hasSavedKey), defaultProfile)
 				}
 			case "api-keys":
 				if bedrockAPIKey == "" {
-					bedrockAPIKey = promptString(reader, "Bedrock API Key", "")
+					bedrockAPIKey = promptString(reader, keepLabel("Bedrock API Key", hasSavedKey), "")
 				}
 			}
 
 		case "anthropic":
 			if apiKey == "" {
-				apiKey = promptString(reader, "Anthropic API Key", "")
+				apiKey = promptString(reader, keepLabel("Anthropic API Key", len(saved.keptKey(provider, "", "")) > 0), "")
 			}
 
 		case "litellm":
 			if proxyURL == "" {
-				proxyURL = promptString(reader, "LiteLLM proxy URL", "http://localhost:4000")
+				if savedProxyURL != "" {
+					proxyURL = promptString(reader, keepLabel("LiteLLM proxy URL", true), "")
+				} else {
+					proxyURL = promptString(reader, "LiteLLM proxy URL", "http://localhost:4000")
+				}
 			}
 			if proxyKey == "" {
-				proxyKey = promptString(reader, "LiteLLM API key (blank if none)", "")
+				label := "LiteLLM API key (blank if none)"
+				if len(saved.keptKey(provider, "", valueOrDefault(proxyURL, savedProxyURL))) > 0 {
+					label = keepLabel("LiteLLM API key", true)
+				}
+				proxyKey = promptString(reader, label, "")
 			}
 		}
 
@@ -247,26 +285,70 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	// With no new one given, the saved key still needs its auth method or proxy.
+	if provider == "bedrock" && authMethod == "" {
+		authMethod = savedAuth
+	}
+	proxyKept := provider == "litellm" && proxyURL == "" && savedProxyURL != ""
+	if proxyKept {
+		proxyURL = savedProxyURL
+	}
+
 	if model != "" && config.IsRetiredModel(config.ResolveModelAlias(provider, model)) {
 		output.Warning(fmt.Sprintf("model %q is retired and askbox will fail with it; use an alias (%s) or a current ID", model, strings.Join(config.AliasNames(), ", ")))
 	}
 
 	// ── Step 3: Arch-hub URL ──
+	savedHub := saved.keptHub(cfg)
+	if cmd.Flags().Changed("arch-hub") {
+		savedHub = "" // --arch-hub "" asks for no hub
+	}
 	if archHub == "" && !setupNonInterFlag && !output.AgentMode {
 		output.Info("")
-		archHub = promptString(reader, "Arch-hub git URL (blank to skip)", "")
+		label := "Arch-hub git URL (blank to skip)"
+		if savedHub != "" {
+			label = keepLabel("Arch-hub git URL", true)
+		}
+		archHub = promptString(reader, label, "")
+	}
+	hubKept := archHub == "" && savedHub != ""
+	if hubKept {
+		archHub = savedHub
+		output.Success("Kept the saved arch-hub (no new one given)")
 	}
 
 	// ── Step 4: Save config ──
+	var oldHub, oldProxyURL string
+	if cfg.ArchHub != nil {
+		oldHub = cfg.ArchHub.URL
+	}
+	if cfg.Provider != nil {
+		oldProxyURL = cfg.Provider.ProxyURL
+	}
+	// A kept URL may hold a login. If config.json does not have it yet, it stays out.
+	configHub, configProxyURL := archHub, proxyURL
+	if hubKept && archHub != oldHub {
+		configHub = ""
+		warnSaved("ARCH_HUB_URL stays in askbox.env only, config.json names no arch-hub")
+	}
+	if proxyKept && proxyURL != oldProxyURL {
+		configProxyURL = ""
+		warnSaved("ANTHROPIC_BASE_URL stays in askbox.env only, config.json names no proxy URL")
+	}
 	cfg.Provider = &config.ProviderConfig{
 		Name:       provider,
 		Region:     region,
 		AuthMethod: authMethod,
 		Model:      model,
-		ProxyURL:   proxyURL,
+		ProxyURL:   configProxyURL,
 	}
-	if archHub != "" {
-		cfg.ArchHub = &config.ArchHubConfig{URL: archHub}
+	if archHub == "" && oldHub != "" && !cmd.Flags().Changed("arch-hub") {
+		warnSaved("The arch-hub is dropped from config.json too: setup cannot tell if askbox.env has another one. Set it with --arch-hub.")
+	}
+	if configHub == "" {
+		cfg.ArchHub = nil
+	} else if configHub != oldHub {
+		cfg.ArchHub = &config.ArchHubConfig{URL: configHub}
 	}
 	cfg.ServerURL = fmt.Sprintf("http://localhost:%s", port)
 
@@ -284,39 +366,50 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	// Write askbox.env (secrets go here, NOT in config.json)
 	envVars := buildEnvVars(provider, region, authMethod, model, apiKey, awsKey, awsSecret, awsProfile, bedrockAPIKey, proxyURL, proxyKey, archHub)
 
+	if kept := saved.addKey(envVars, saved.keptKey(provider, authMethod, proxyURL)); len(kept) > 0 {
+		output.Success(fmt.Sprintf("Kept the saved %s (same provider, no new one given)", strings.Join(kept, " and ")))
+	}
+
 	// Ensure GITHUB_TOKEN is set for private GitHub arch-hub repos
-	if archHub != "" && strings.Contains(archHub, "github.com") && envVars["GITHUB_TOKEN"] == "" {
-		// Try harder: check all common locations
-		ghToken := os.Getenv("GITHUB_TOKEN")
-		if ghToken == "" {
+	onGitHub := strings.Contains(archHub, "github.com")
+	savedToken := saved.keptToken(archHub)
+	if (onGitHub || savedToken != "") && envVars["GITHUB_TOKEN"] == "" {
+		// buildEnvVars has looked everywhere else.
+		ghToken := ""
+		if onGitHub {
 			ghToken = os.Getenv("GH_TOKEN")
 		}
-		if ghToken == "" {
-			rsVars := config.DetectRepoSwarmConfig()
-			if rsVars != nil {
-				ghToken = rsVars["GITHUB_TOKEN"]
+		if ghToken == "" && !setupNonInterFlag && !output.AgentMode {
+			label := keepLabel("GitHub Token", true)
+			if savedToken == "" {
+				output.Warning("Your arch-hub appears to be on GitHub but no GITHUB_TOKEN was found.")
+				output.Info("  Private repos need a token for cloning.")
+				label = "GitHub Token (blank to skip)"
 			}
-		}
-		if ghToken != "" {
-			envVars["GITHUB_TOKEN"] = ghToken
-		} else if !setupNonInterFlag && !output.AgentMode {
-			output.Warning("Your arch-hub appears to be on GitHub but no GITHUB_TOKEN was found.")
-			output.Info("  Private repos need a token for cloning.")
-			ghToken = promptString(reader, "GitHub Token (blank to skip)", "")
-			if ghToken != "" {
-				envVars["GITHUB_TOKEN"] = ghToken
-			}
-		} else {
+			ghToken = promptString(reader, label, "")
+		} else if ghToken == "" && savedToken == "" {
 			output.Warning("No GITHUB_TOKEN found — private arch-hub repos will fail to clone.")
 			output.Info("  Set it with: echo 'GITHUB_TOKEN=ghp_xxx' >> " + filepath.Join(dataDir, "askbox.env"))
 		}
+		if ghToken == "" && savedToken != "" {
+			ghToken = savedToken
+			output.Success("Kept the saved GITHUB_TOKEN (arch-hub not changed)")
+		}
+		if ghToken != "" {
+			envVars["GITHUB_TOKEN"] = ghToken
+		}
 	}
 
+	dropped := saved.dropped(envVars)
+	saved.restoreLines(envVars)
 	envPath := filepath.Join(dataDir, "askbox.env")
 	if err := writeEnvFile(envPath, envVars); err != nil {
 		return fmt.Errorf("write env file: %w", err)
 	}
 	output.Success(fmt.Sprintf("Env file written to %s", envPath))
+	if len(dropped) > 0 {
+		warnSaved("Not kept from the old askbox.env: " + strings.Join(dropped, ", "))
+	}
 
 	// Write docker-compose.yml
 	composePath := filepath.Join(dataDir, "docker-compose.yml")
@@ -502,6 +595,14 @@ func checkDocker() bool {
 }
 
 // ── Interactive prompts ──
+
+// keepLabel tells the user that Enter keeps a saved value, without showing it.
+func keepLabel(label string, hasSaved bool) string {
+	if hasSaved {
+		label += " (Enter keeps the saved one)"
+	}
+	return label
+}
 
 func promptString(reader *bufio.Reader, label, defaultVal string) string {
 	if output.AgentMode {
