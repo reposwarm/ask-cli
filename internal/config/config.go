@@ -287,6 +287,8 @@ func StaleModelWarnings(c *Config) []string {
 }
 
 // LoadAskboxEnv reads the askbox env file that an earlier `ask setup` wrote.
+// Values are as written, with their quotes: Docker Compose reads a $ or a # in
+// a key differently without them. Use EnvValue to read one.
 // A missing file gives no variables. A file that cannot be read is an error,
 // so the caller does not write a new one over the keys it holds.
 func LoadAskboxEnv() (map[string]string, error) {
@@ -297,7 +299,17 @@ func LoadAskboxEnv() (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the saved askbox settings: %w", err)
 	}
-	return parseEnvFile(string(data)), nil
+	return parseRawEnvFile(string(data)), nil
+}
+
+// EnvValue is the plain value of a raw env file value: without its quotes, or
+// without the comment behind it.
+func EnvValue(raw string) string {
+	if v := unquote(raw); v != raw {
+		return v
+	}
+	v, _, _ := strings.Cut(raw, " #")
+	return strings.TrimSpace(v)
 }
 
 // DetectRepoSwarmConfig looks for RepoSwarm config in the current directory tree.
@@ -328,6 +340,21 @@ func DetectRepoSwarmConfig() map[string]string {
 }
 
 func parseEnvFile(content string) map[string]string {
+	vars := parseRawEnvFile(content)
+	for key, val := range vars {
+		vars[key] = unquote(val)
+	}
+	return vars
+}
+
+func unquote(val string) string {
+	if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+		return val[1 : len(val)-1]
+	}
+	return val
+}
+
+func parseRawEnvFile(content string) map[string]string {
 	vars := map[string]string{}
 	for _, line := range splitLines(content) {
 		line = trimSpace(line)
@@ -336,13 +363,7 @@ func parseEnvFile(content string) map[string]string {
 		}
 		eq := indexOf(line, '=')
 		if eq > 0 {
-			key := line[:eq]
-			val := line[eq+1:]
-			// Strip quotes
-			if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
-				val = val[1 : len(val)-1]
-			}
-			vars[key] = val
+			vars[line[:eq]] = line[eq+1:]
 		}
 	}
 	return vars

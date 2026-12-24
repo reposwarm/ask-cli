@@ -38,7 +38,8 @@ Configures the LLM provider, starts askbox via Docker, and connects the CLI.
 If a RepoSwarm installation is detected, its provider settings can be reused.
 
 A second setup keeps the saved arch-hub (and its GitHub token) unless you give a new one.
-It keeps the saved provider key too, if the provider stays the same.
+--arch-hub "" drops them. It keeps the saved provider key too, if the provider stays the
+same (bedrock: also the auth method; litellm: also the proxy URL).
 
 Examples:
   ask setup
@@ -195,14 +196,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 
 	// The saved keys may be used again only with the provider they were saved for.
 	var savedKeys map[string]string
-	if savedEnv["CLAUDE_PROVIDER"] == provider {
+	if config.EnvValue(savedEnv["CLAUDE_PROVIDER"]) == provider {
 		savedKeys = savedEnv
 	}
 	savedAuth := ""
 	if cfg.Provider != nil && cfg.Provider.Name == provider {
 		savedAuth = cfg.Provider.AuthMethod
 	}
-	savedProxyURL := savedKeys["ANTHROPIC_BASE_URL"]
+	savedProxyURL := config.EnvValue(savedKeys["ANTHROPIC_BASE_URL"])
 
 	// Provider-specific prompts
 	if !setupNonInterFlag && !output.AgentMode {
@@ -233,8 +234,8 @@ func runSetup(cmd *cobra.Command, args []string) error {
 
 			switch authMethod {
 			case "access-keys":
-				savedID := savedKeys["AWS_ACCESS_KEY_ID"]
-				if savedKeys["AWS_SECRET_ACCESS_KEY"] == "" {
+				savedID := config.EnvValue(savedKeys["AWS_ACCESS_KEY_ID"])
+				if config.EnvValue(savedKeys["AWS_SECRET_ACCESS_KEY"]) == "" {
 					savedID = "" // of no use without its secret
 				}
 				if awsKey == "" {
@@ -246,7 +247,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 				}
 			case "profile":
 				if awsProfile == "" {
-					awsProfile = promptString(reader, "AWS Profile name", valueOrDefault(savedKeys["AWS_PROFILE"], "default"))
+					awsProfile = promptString(reader, "AWS Profile name", valueOrDefault(config.EnvValue(savedKeys["AWS_PROFILE"]), "default"))
 				}
 			case "api-keys":
 				if bedrockAPIKey == "" {
@@ -269,7 +270,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 			}
 			if proxyKey == "" {
 				label := "LiteLLM API key (blank if none)"
-				if savedKeys["LITELLM_API_KEY"] != "" && proxyURL == savedProxyURL {
+				if config.EnvValue(savedKeys["LITELLM_API_KEY"]) != "" && proxyURL == savedProxyURL {
 					label = "LiteLLM API key (Enter keeps the saved one)"
 				}
 				proxyKey = promptString(reader, label, "")
@@ -297,9 +298,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 
 	// ── Step 3: Arch-hub URL ──
 	// askbox.env comes first: that is where a user moves askbox to another hub.
-	savedHub := savedEnv["ARCH_HUB_URL"]
+	savedEnvHub := config.EnvValue(savedEnv["ARCH_HUB_URL"])
+	savedHub := savedEnvHub
 	if savedHub == "" && cfg.ArchHub != nil {
 		savedHub = cfg.ArchHub.URL
+	}
+	if archHub == "" && cmd.Flags().Changed("arch-hub") {
+		// --arch-hub "" asks for no hub.
+		savedHub, cfg.ArchHub = "", nil
 	}
 	if archHub == "" && !setupNonInterFlag && !output.AgentMode {
 		output.Info("")
@@ -345,10 +351,12 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		output.Success(fmt.Sprintf("Kept the saved %s (same provider, no new one given)", kept))
 	}
 
-	// The saved GitHub token belongs to the saved hub. A token in the shell is newer.
-	if envVars["GITHUB_TOKEN"] == "" && os.Getenv("GH_TOKEN") == "" && savedEnv["GITHUB_TOKEN"] != "" && archHub == savedHub {
+	// The saved GitHub token belongs to the hub it was saved with. GH_TOKEN, used below
+	// for a github.com hub, is newer.
+	useGHToken := os.Getenv("GH_TOKEN") != "" && strings.Contains(archHub, "github.com")
+	if envVars["GITHUB_TOKEN"] == "" && config.EnvValue(savedEnv["GITHUB_TOKEN"]) != "" && archHub == savedEnvHub && !useGHToken {
 		envVars["GITHUB_TOKEN"] = savedEnv["GITHUB_TOKEN"]
-		output.Success("Kept the saved GITHUB_TOKEN (same arch-hub)")
+		output.Success("Kept the saved GITHUB_TOKEN (arch-hub not changed)")
 	}
 
 	// Ensure GITHUB_TOKEN is set for private GitHub arch-hub repos
@@ -514,7 +522,7 @@ func keepSavedKey(vars, saved map[string]string, authMethod string) string {
 		names = []string{"ANTHROPIC_API_KEY"}
 	case "litellm":
 		// A key must not go to another proxy than the one it was given for.
-		if vars["ANTHROPIC_BASE_URL"] == saved["ANTHROPIC_BASE_URL"] {
+		if vars["ANTHROPIC_BASE_URL"] == config.EnvValue(saved["ANTHROPIC_BASE_URL"]) {
 			names = []string{"LITELLM_API_KEY"}
 		}
 	case "bedrock":
@@ -529,7 +537,7 @@ func keepSavedKey(vars, saved map[string]string, authMethod string) string {
 	}
 	// All or nothing: a new key ID must not get the old secret.
 	for _, name := range names {
-		if vars[name] != "" || saved[name] == "" {
+		if vars[name] != "" || config.EnvValue(saved[name]) == "" {
 			return ""
 		}
 	}
@@ -606,7 +614,7 @@ func checkDocker() bool {
 
 // keepLabel tells the user that Enter keeps a saved value, without showing it.
 func keepLabel(label, saved string) string {
-	if saved == "" {
+	if config.EnvValue(saved) == "" {
 		return label
 	}
 	return label + " (Enter keeps the saved one)"

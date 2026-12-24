@@ -287,6 +287,8 @@ func TestSecondSetupKeepsProviderKey(t *testing.T) {
 		{name: "anthropic, key in quotes", env: "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY='FAKE$cd #1'\n",
 			args: []string{"--non-interactive", "--provider", "anthropic"},
 			want: []string{"ANTHROPIC_API_KEY='FAKE$cd #1'"}, kept: "Kept the saved ANTHROPIC_API_KEY"},
+		{name: "anthropic, empty quotes are no key", env: "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=\"\"\n",
+			args: []string{"--non-interactive", "--provider", "anthropic"}},
 		{name: "anthropic, agent mode", env: anthropic,
 			args: []string{"--for-agent", "--provider", "anthropic"},
 			want: []string{"ANTHROPIC_API_KEY=FAKE-KEY"}, kept: "Kept the saved ANTHROPIC_API_KEY"},
