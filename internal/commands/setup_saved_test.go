@@ -68,3 +68,44 @@ func TestSecondSetupReadsQuotedLines(t *testing.T) {
 		})
 	}
 }
+
+// askbox.env has mode 0600, config.json 0644. A login must not move to the looser file.
+func TestSecondSetupKeepsLoginsOutOfConfig(t *testing.T) {
+	hubs := map[string]string{
+		"user and password":  "https://x:HUBSECRET@github.com/o/hub2.git",
+		"token as the user":  "https://HUBSECRET@github.com/o/hub2.git",
+		"token in the query": "https://gitlab.com/o/hub2.git?private_token=HUBSECRET",
+		"ssh password":       "ssh://git:HUBSECRET@gitlab.com/o/hub2.git",
+	}
+	for name, hub := range hubs {
+		t.Run(name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			const proxy = "http://u:PROXYSECRET@p:4000"
+			saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL="+proxy+"\nLITELLM_API_KEY=KEYSECRET\nARCH_HUB_URL="+hub+"\n",
+				&config.Config{
+					Provider: &config.ProviderConfig{Name: "litellm", ProxyURL: "http://p:4000"},
+					ArchHub:  &config.ArchHubConfig{URL: testHub},
+				})
+
+			printed := runSetupCmd(t, "", "--non-interactive", "--provider", "litellm")
+
+			env := readText(t, envPath)
+			wantLine(t, env, "ARCH_HUB_URL="+hub)
+			wantLine(t, env, "ANTHROPIC_BASE_URL="+proxy)
+			wantLine(t, env, "LITELLM_API_KEY=KEYSECRET")
+			wantNoText(t, readText(t, config.Path()), "SECRET")
+			wantNoText(t, readText(t, config.Path()), testHub) // askbox does not use it any more
+			wantNoText(t, printed, "SECRET")
+			wantText(t, printed, "ARCH_HUB_URL may hold a login")
+			wantText(t, printed, "ANTHROPIC_BASE_URL may hold a login")
+		})
+	}
+
+	t.Run("the git user of an ssh URL is no login", func(t *testing.T) {
+		envPath := setupSandbox(t)
+		const hub = "git@gitlab.com:o/hub.git"
+		saveEarlierSetup(t, envPath, "ARCH_HUB_URL="+hub+"\n", &config.Config{})
+		runSetupCmd(t, "", "--non-interactive", "--provider", "anthropic")
+		wantText(t, readText(t, config.Path()), hub)
+	})
+}
