@@ -109,3 +109,25 @@ func TestSecondSetupKeepsLoginsOutOfConfig(t *testing.T) {
 		wantText(t, readText(t, config.Path()), hub)
 	})
 }
+
+func TestSecondSetupAsksForGitHubToken(t *testing.T) {
+	tests := []struct {
+		name, hub, typed, want string
+	}{
+		{"new token typed", testHub, "NEWTOKEN", "GITHUB_TOKEN=NEWTOKEN"},
+		{"Enter keeps the saved one", testHub, "", "GITHUB_TOKEN=OLDTOKEN"},
+		{"new token typed, hub not on github.com", "https://gitlab.com/o/hub.git", "NEWTOKEN", "GITHUB_TOKEN=NEWTOKEN"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			saveEarlierSetup(t, envPath, "CLAUDE_PROVIDER=anthropic\nARCH_HUB_URL="+tt.hub+"\nGITHUB_TOKEN=OLDTOKEN\n", &config.Config{})
+
+			printed := runSetupCmd(t, "KEY\nopus\n"+tt.hub+"\n"+tt.typed+"\n", "--provider", "anthropic")
+
+			wantLine(t, readText(t, envPath), tt.want)
+			wantText(t, printed, "GitHub Token (Enter keeps the saved one)")
+			wantNoText(t, printed, "OLDTOKEN")
+		})
+	}
+}
