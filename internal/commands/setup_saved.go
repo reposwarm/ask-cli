@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -124,21 +125,25 @@ func (s savedSetup) restoreLines(vars map[string]string) {
 	}
 }
 
-// dropped names the saved lines that vars has no value for.
+// settingName is what a setting looks like. Any other name may be a piece of a secret.
+var settingName = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$`)
+
+// dropped names the saved lines that setup could not read, and those that vars has no
+// value for.
 func (s savedSetup) dropped(vars map[string]string) []string {
 	var names []string
 	for name, line := range s {
-		if _, ok := vars[name]; ok || name == "CLAUDE_CODE_USE_BEDROCK" { // it only repeats the provider
+		_, hasValue := vars[name]
+		if !s.has(name) || (hasValue && !line.Unreadable) || name == "CLAUDE_CODE_USE_BEDROCK" { // it only repeats the provider
 			continue
 		}
-		switch {
-		case line.Unreadable && strings.HasPrefix(name, "line "):
-			names = append(names, name+" (setup cannot read it)")
-		case line.Unreadable:
-			names = append(names, name+" (setup cannot read its line)")
-		case line.Value != "":
-			names = append(names, name)
+		if !settingName.MatchString(name) {
+			name = fmt.Sprintf("line %d", line.Number)
 		}
+		if line.Unreadable {
+			name += " (setup cannot read it for certain)"
+		}
+		names = append(names, name)
 	}
 	slices.Sort(names)
 	return names
@@ -151,8 +156,8 @@ func mayHoldLogin(url string) bool {
 	return strings.ContainsAny(url, "@?")
 }
 
-// onlyInEnv reports whether url comes from the saved line name, may hold a login, and
-// is not in config.json yet. Other users can read config.json, so it must stay out.
-func (s savedSetup) onlyInEnv(name, url, inConfig string) bool {
-	return url == s.value(name) && url != inConfig && mayHoldLogin(url)
+// onlyInEnv reports whether url comes from the saved line name and may hold a login.
+// Other users can read config.json, so it must stay out of there.
+func (s savedSetup) onlyInEnv(name, url string) bool {
+	return url == s.value(name) && mayHoldLogin(url)
 }

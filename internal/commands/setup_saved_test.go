@@ -38,7 +38,6 @@ func TestSecondSetupReadsQuotedLines(t *testing.T) {
 		{"double quotes", `ARCH_HUB_URL="` + hub + `" # was "` + oldHub + `"`, hub},
 		{"a # in the quotes", "ARCH_HUB_URL='" + hub + " #x' # c", hub + " #x"},
 		{"a $ in single quotes", "ARCH_HUB_URL='https://gitlab.com/$grp/h.git'", "https://gitlab.com/$grp/h.git"},
-		{"no closing quote", "ARCH_HUB_URL='" + hub, ""},
 		{"text behind the quotes", "ARCH_HUB_URL='" + hub + "'x", ""},
 		{"a variable", "ARCH_HUB_URL=https://gitlab.com/$grp/h.git", ""},
 	}
@@ -145,7 +144,7 @@ func TestSecondSetupDropsKeyWithoutItsAddress(t *testing.T) {
 			[]string{"--provider", "anthropic"}, []string{"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"}},
 		{"bedrock behind a gateway", "CLAUDE_PROVIDER=bedrock\nANTHROPIC_BEDROCK_BASE_URL=http://gw.corp:8080\nAWS_BEARER_TOKEN_BEDROCK=FAKE\n", "api-keys",
 			[]string{"--provider", "bedrock"}, []string{"ANTHROPIC_BEDROCK_BASE_URL", "AWS_BEARER_TOKEN_BEDROCK"}},
-		{"litellm, proxy line not readable", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL='http://p:4000\nLITELLM_API_KEY=FAKE\n", "",
+		{"litellm, proxy line not readable", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL='http://p:4000'x\nLITELLM_API_KEY=FAKE\n", "",
 			[]string{"--provider", "litellm"}, []string{"ANTHROPIC_BASE_URL (setup cannot read it for certain)", "LITELLM_API_KEY"}},
 		{"litellm, another proxy", "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL=http://p:4000\nLITELLM_API_KEY=FAKE\n", "",
 			[]string{"--provider", "litellm", "--proxy-url", "http://other:4000"}, []string{"LITELLM_API_KEY"}},
@@ -253,6 +252,8 @@ func TestSecondSetupWithOddLines(t *testing.T) {
 			[]string{"ARCH_HUB_URL=" + hubB, "GITHUB_TOKEN=TOKB"}, []string{hubA}},
 		{"settings inside a quote over many lines", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nARCH_HUB_URL=" + hubA + "\nGITHUB_TOKEN=TOKA\nNOTE='old\nARCH_HUB_URL=" + hubB + "\n'\n",
 			nil, []string{hubA, hubB, "TOKA", "FAKE"}},
+		{"no closing quote", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nARCH_HUB_URL='" + hubA + "\n",
+			nil, []string{hubA, "FAKE"}},
 		{"a lower-case name is no problem", "CLAUDE_PROVIDER=anthropic\nhttp_proxy=x\nANTHROPIC_API_KEY=FAKE\n",
 			[]string{"ANTHROPIC_API_KEY=FAKE"}, nil},
 	}
@@ -268,7 +269,9 @@ func TestSecondSetupWithOddLines(t *testing.T) {
 			for _, text := range tt.gone {
 				wantNoText(t, env, text)
 			}
-			wantText(t, printed, "Not kept from the old askbox.env: ")
+			if len(tt.want) == 0 {
+				wantText(t, printed, "Not kept from the old askbox.env: ")
+			}
 		})
 	}
 }

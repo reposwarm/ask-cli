@@ -316,20 +316,13 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	}
 
 	// ── Step 4: Save config ──
-	var oldConfigHub, oldConfigProxyURL string
-	if cfg.ArchHub != nil {
-		oldConfigHub = cfg.ArchHub.URL
-	}
-	if cfg.Provider != nil {
-		oldConfigProxyURL = cfg.Provider.ProxyURL
-	}
 	const loginNote = "%s may hold a login, so it stays in askbox.env and is not in config.json"
 	configHub, configProxyURL := archHub, proxyURL
-	if saved.onlyInEnv("ARCH_HUB_URL", archHub, oldConfigHub) {
+	if saved.onlyInEnv("ARCH_HUB_URL", archHub) {
 		configHub = ""
 		output.Info(fmt.Sprintf(loginNote, "ARCH_HUB_URL"))
 	}
-	if saved.onlyInEnv("ANTHROPIC_BASE_URL", proxyURL, oldConfigProxyURL) {
+	if saved.onlyInEnv("ANTHROPIC_BASE_URL", proxyURL) {
 		configProxyURL = ""
 		output.Info(fmt.Sprintf(loginNote, "ANTHROPIC_BASE_URL"))
 	}
@@ -342,7 +335,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	}
 	if configHub == "" {
 		cfg.ArchHub = nil
-	} else if configHub != oldConfigHub {
+	} else if cfg.ArchHub == nil || cfg.ArchHub.URL != configHub {
 		cfg.ArchHub = &config.ArchHubConfig{URL: configHub}
 	}
 	cfg.ServerURL = fmt.Sprintf("http://localhost:%s", port)
@@ -369,16 +362,10 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	onGitHub := strings.Contains(archHub, "github.com")
 	savedToken := saved.keptToken(archHub)
 	if (onGitHub || savedToken != "") && envVars["GITHUB_TOKEN"] == "" {
-		// Try harder: check all common locations
-		ghToken := os.Getenv("GITHUB_TOKEN")
-		if ghToken == "" && onGitHub {
+		// buildEnvVars has looked everywhere else.
+		ghToken := ""
+		if onGitHub {
 			ghToken = os.Getenv("GH_TOKEN")
-		}
-		if ghToken == "" {
-			rsVars := config.DetectRepoSwarmConfig()
-			if rsVars != nil {
-				ghToken = rsVars["GITHUB_TOKEN"]
-			}
 		}
 		if ghToken == "" && !setupNonInterFlag && !output.AgentMode {
 			label := keepLabel("GitHub Token", true)
