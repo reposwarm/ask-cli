@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/reposwarm/ask-cli/internal/config"
 )
@@ -15,6 +16,7 @@ import (
 //   - Arch-hub: kept unless there is a new one (keptHub).
 //   - GitHub token: kept with its hub only (keptToken).
 //   - Provider key: kept with its provider, auth method and address only (keptKey, addKey).
+//   - Provider, region and model: offered at their prompts, if valid (provider, region, model).
 //   - A kept URL is not copied to config.json, which other users can read (runSetup).
 //   - A kept line is written back as it was (restoreLines).
 //   - Setup names every other setting it leaves out (dropped).
@@ -36,6 +38,63 @@ func (s savedSetup) allUnreadable() bool {
 		}
 	}
 	return len(s) > 0
+}
+
+// provider returns the saved provider, or "" if there is none that setup knows. As for
+// the hub, askbox.env comes before config.json (old).
+func (s savedSetup) provider(old config.ProviderConfig) string {
+	for _, name := range []string{s.value("CLAUDE_PROVIDER"), old.Name} {
+		if slices.Contains(providerNames, name) {
+			return name
+		}
+	}
+	return ""
+}
+
+var awsRegion = regexp.MustCompile(`^[a-z]+(-[a-z]+)+-[0-9]+$`)
+
+// region returns the saved AWS region, or "" if there is none that looks like one.
+func (s savedSetup) region(old config.ProviderConfig) string {
+	for _, name := range []string{s.value("AWS_REGION"), old.Region} {
+		if awsRegion.MatchString(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// model returns the saved model if it fits provider, else "". An alias fits every
+// provider, a full ID only the provider it was saved with.
+func (s savedSetup) model(old config.ProviderConfig, provider string) string {
+	model, savedWith := old.Model, old.Name
+	if id := s.value("ANTHROPIC_MODEL"); id != "" {
+		savedWith = s.provider(old)
+		if id != config.ResolveModelAlias(savedWith, model) {
+			model = id // changed in askbox.env
+		}
+	}
+	if slices.Contains(config.AliasNames(), model) {
+		return model
+	}
+	if savedWith != provider || !validModelID(provider, model) {
+		return ""
+	}
+	return model
+}
+
+// validModelID reports whether id can work with provider. With a space or a = in it,
+// it may hold a piece of another setting.
+func validModelID(provider, id string) bool {
+	if config.IsRetiredModel(id) || strings.ContainsAny(id, "= \t\r\n") {
+		return false
+	}
+	switch provider {
+	case "anthropic":
+		return !strings.Contains(id, "anthropic.") && !strings.HasPrefix(id, "arn:")
+	case "bedrock":
+		return !strings.HasPrefix(id, "claude-")
+	}
+	return true
 }
 
 // keptHub returns the saved arch-hub. askbox.env comes first: that is where a user
