@@ -100,8 +100,8 @@ func runSetupCmd(t *testing.T, stdin string, args ...string) string {
 
 	// cobra keeps a flag's value between runs.
 	rootCmd.SetArgs(nil)
-	for _, name := range []string{"non-interactive", "provider", "region", "auth", "model", "proxy-url", "proxy-key", "arch-hub", "github-token", "skip-docker"} {
-		f := setupCmd.Flags().Lookup(name)
+	for _, name := range []string{"non-interactive", "provider", "region", "auth", "model", "proxy-url", "proxy-key", "arch-hub", "github-token", "skip-docker", "for-agent"} {
+		f := setupCmd.Flag(name)
 		f.Value.Set(f.DefValue)
 		f.Changed = false
 	}
@@ -202,4 +202,99 @@ func TestSecondSetupKeepsArchHub(t *testing.T) {
 		wantLine(t, env, "ARCH_HUB_URL="+other)
 		wantNoText(t, env, "ghp_FAKE")
 	})
+}
+
+func TestSecondSetupKeepsProviderKey(t *testing.T) {
+	const (
+		anthropic = "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE-KEY\n"
+		litellm   = "CLAUDE_PROVIDER=litellm\nANTHROPIC_BASE_URL=http://proxy:4000\nLITELLM_API_KEY=FAKE-KEY\n"
+		awsKeys   = "CLAUDE_PROVIDER=bedrock\nAWS_ACCESS_KEY_ID=FAKE-ID\nAWS_SECRET_ACCESS_KEY=FAKE-KEY\n"
+		awsBearer = "CLAUDE_PROVIDER=bedrock\nAWS_BEARER_TOKEN_BEDROCK=FAKE-KEY\n"
+	)
+	tests := []struct {
+		name  string
+		env   string // askbox.env before
+		auth  string // authMethod in config.json before
+		args  []string
+		stdin string
+		want  []string // lines of askbox.env after
+		kept  string   // what setup says it kept; "" means the saved key must be gone
+	}{
+		{name: "anthropic, no prompt", env: anthropic,
+			args: []string{"--non-interactive", "--provider", "anthropic", "--model", "opus"},
+			want: []string{"ANTHROPIC_API_KEY=FAKE-KEY"}, kept: "Kept the saved ANTHROPIC_API_KEY"},
+		{name: "anthropic, agent mode", env: anthropic,
+			args: []string{"--for-agent", "--provider", "anthropic"},
+			want: []string{"ANTHROPIC_API_KEY=FAKE-KEY"}, kept: "Kept the saved ANTHROPIC_API_KEY"},
+		{name: "anthropic, Enter at the prompt", env: anthropic,
+			args: []string{"--provider", "anthropic", "--model", "opus"}, stdin: "\n\n",
+			want: []string{"ANTHROPIC_API_KEY=FAKE-KEY"}, kept: "Kept the saved ANTHROPIC_API_KEY"},
+		{name: "anthropic, new key typed", env: anthropic,
+			args: []string{"--provider", "anthropic", "--model", "opus"}, stdin: "NEW\n\n",
+			want: []string{"ANTHROPIC_API_KEY=NEW"}},
+		{name: "another provider", env: anthropic,
+			args: []string{"--non-interactive", "--provider", "litellm", "--proxy-url", "http://proxy:4000"}},
+
+		{name: "litellm, no flags", env: litellm,
+			args: []string{"--non-interactive", "--provider", "litellm"},
+			want: []string{"LITELLM_API_KEY=FAKE-KEY", "ANTHROPIC_BASE_URL=http://proxy:4000"}, kept: "Kept the saved LITELLM_API_KEY"},
+		{name: "litellm, Enter at both prompts", env: litellm,
+			args: []string{"--provider", "litellm", "--model", "opus"}, stdin: "\n\n\n",
+			want: []string{"LITELLM_API_KEY=FAKE-KEY", "ANTHROPIC_BASE_URL=http://proxy:4000"}, kept: "Kept the saved LITELLM_API_KEY"},
+		{name: "litellm, another proxy", env: litellm,
+			args: []string{"--non-interactive", "--provider", "litellm", "--proxy-url", "http://other:4000"},
+			want: []string{"ANTHROPIC_BASE_URL=http://other:4000"}},
+
+		{name: "bedrock access keys, no --auth", env: awsKeys, auth: "access-keys",
+			args: []string{"--non-interactive", "--provider", "bedrock"},
+			want: []string{"AWS_ACCESS_KEY_ID=FAKE-ID", "AWS_SECRET_ACCESS_KEY=FAKE-KEY"}, kept: "Kept the saved AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"},
+		{name: "bedrock access keys, Enter at every prompt", env: awsKeys, auth: "access-keys",
+			args: []string{"--provider", "bedrock"}, stdin: "\n\n\n\n\n\n",
+			want: []string{"AWS_ACCESS_KEY_ID=FAKE-ID", "AWS_SECRET_ACCESS_KEY=FAKE-KEY"}, kept: "Kept the saved AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"},
+		{name: "bedrock access keys, new pair typed", env: awsKeys, auth: "access-keys",
+			args: []string{"--provider", "bedrock", "--region", "us-east-1", "--model", "opus"}, stdin: "\nNEW-ID\nNEW-SECRET\n\n",
+			want: []string{"AWS_ACCESS_KEY_ID=NEW-ID", "AWS_SECRET_ACCESS_KEY=NEW-SECRET"}},
+		{name: "bedrock API key", env: awsBearer, auth: "api-keys",
+			args: []string{"--non-interactive", "--provider", "bedrock", "--auth", "api-keys"},
+			want: []string{"AWS_BEARER_TOKEN_BEDROCK=FAKE-KEY"}, kept: "Kept the saved AWS_BEARER_TOKEN_BEDROCK"},
+		{name: "bedrock profile", env: "CLAUDE_PROVIDER=bedrock\nAWS_PROFILE=team\n", auth: "profile",
+			args: []string{"--non-interactive", "--provider", "bedrock"},
+			want: []string{"AWS_PROFILE=team"}, kept: "Kept the saved AWS_PROFILE"},
+		{name: "bedrock, now with a role", env: awsKeys, auth: "access-keys",
+			args: []string{"--non-interactive", "--provider", "bedrock", "--auth", "iam-role"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			if err := os.WriteFile(envPath, []byte(tt.env), 0600); err != nil {
+				t.Fatal(err)
+			}
+			provider, _, _ := strings.Cut(strings.TrimPrefix(tt.env, "CLAUDE_PROVIDER="), "\n")
+			saved := &config.Config{Provider: &config.ProviderConfig{Name: provider, AuthMethod: tt.auth}}
+			if err := config.Save(saved); err != nil {
+				t.Fatal(err)
+			}
+
+			printed := runSetupCmd(t, tt.stdin, tt.args...)
+
+			env := readText(t, envPath)
+			for _, line := range tt.want {
+				wantLine(t, env, line)
+			}
+			if tt.kept == "" {
+				wantNoText(t, env, "FAKE")
+				wantNoText(t, printed, "Kept the saved")
+			} else if !strings.Contains(printed, tt.kept) {
+				t.Errorf("setup does not say %q:\n%s", tt.kept, printed)
+			}
+			wantNoText(t, printed, "FAKE")
+			info, err := os.Stat(envPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode := info.Mode().Perm(); mode != 0600 {
+				t.Errorf("askbox.env has mode %o, want 600", mode)
+			}
+		})
+	}
 }
