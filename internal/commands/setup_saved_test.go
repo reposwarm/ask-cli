@@ -252,6 +252,8 @@ func TestSecondSetupWithOddLines(t *testing.T) {
 			[]string{"ARCH_HUB_URL=" + hubB, "GITHUB_TOKEN=TOKB"}, []string{hubA}},
 		{"settings inside a quote over many lines", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nARCH_HUB_URL=" + hubA + "\nGITHUB_TOKEN=TOKA\nNOTE='old\nARCH_HUB_URL=" + hubB + "\n'\n",
 			nil, []string{hubA, hubB, "TOKA", "FAKE"}},
+		{"the same, with an escaped quote", "CLAUDE_PROVIDER=anthropic\nARCH_HUB_URL=" + hubA + "\nGITHUB_TOKEN=TOKA\nNOTE='it\\'s old\nARCH_HUB_URL=" + hubB + "\n'\n",
+			nil, []string{hubA, hubB, "TOKA"}},
 		{"no closing quote", "CLAUDE_PROVIDER=anthropic\nANTHROPIC_API_KEY=FAKE\nARCH_HUB_URL='" + hubA + "\n",
 			nil, []string{hubA, "FAKE"}},
 		{"a lower-case name is no problem", "CLAUDE_PROVIDER=anthropic\nhttp_proxy=x\nANTHROPIC_API_KEY=FAKE\n",
