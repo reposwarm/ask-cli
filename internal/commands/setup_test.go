@@ -72,9 +72,19 @@ func setupSandbox(t *testing.T) (envPath string) {
 	return filepath.Join(dataDir, "askbox.env")
 }
 
-// runSetupCmd runs `ask setup --skip-docker` with args, typing the lines of
-// stdin at its prompts, and returns all it printed.
+// runSetupCmd is trySetupCmd for a setup that must work.
 func runSetupCmd(t *testing.T, stdin string, args ...string) string {
+	t.Helper()
+	printed, err := trySetupCmd(t, stdin, args...)
+	if err != nil {
+		t.Fatalf("ask setup %v: %v", args, err)
+	}
+	return printed
+}
+
+// trySetupCmd runs `ask setup --skip-docker` with args, typing the lines of
+// stdin at its prompts, and returns all it printed.
+func trySetupCmd(t *testing.T, stdin string, args ...string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "out")
@@ -95,7 +105,7 @@ func runSetupCmd(t *testing.T, stdin string, args ...string) string {
 	oldIn, oldOut, oldErr := os.Stdin, os.Stdout, os.Stderr
 	os.Stdin, os.Stdout, os.Stderr = inFile, outFile, outFile
 	rootCmd.SetArgs(append([]string{"setup", "--skip-docker"}, args...))
-	err = rootCmd.Execute()
+	setupErr := rootCmd.Execute()
 	os.Stdin, os.Stdout, os.Stderr = oldIn, oldOut, oldErr
 
 	// cobra keeps a flag's value between runs.
@@ -105,14 +115,11 @@ func runSetupCmd(t *testing.T, stdin string, args ...string) string {
 		f.Value.Set(f.DefValue)
 		f.Changed = false
 	}
-	if err != nil {
-		t.Fatalf("ask setup %v: %v", args, err)
-	}
 	printed, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(printed)
+	return string(printed), setupErr
 }
 
 func readText(t *testing.T, path string) string {
@@ -367,6 +374,80 @@ func TestSecondSetupKeepsProviderKey(t *testing.T) {
 			if mode := info.Mode().Perm(); mode != 0600 {
 				t.Errorf("askbox.env has mode %o, want 600", mode)
 			}
+		})
+	}
+}
+
+func TestSetupRefusesUnknownNames(t *testing.T) {
+	tests := []struct {
+		args []string
+		want string // the names the error lists
+	}{
+		{[]string{"--provider", "bedrok"}, "anthropic, bedrock, litellm"},
+		{[]string{"--provider", "bedrock", "--auth", "access_keys"}, "iam-role, access-keys, profile, api-keys"},
+		{[]string{"--auth", "access_keys"}, "iam-role, access-keys, profile, api-keys"},
+	}
+	for _, tt := range tests {
+		for _, mode := range []string{"--non-interactive=true", "--non-interactive=false"} {
+			t.Run(strings.Join(append(tt.args, mode), " "), func(t *testing.T) {
+				envPath := setupSandbox(t)
+				runSetupCmd(t, "", "--non-interactive", "--provider", "bedrock", "--auth", "iam-role", "--model", "opus")
+				env, cfg := readText(t, envPath), readText(t, config.Path())
+
+				printed, err := trySetupCmd(t, "\n\n\n\n\n\n", append(tt.args, mode)...)
+
+				if err == nil {
+					t.Fatal("ask setup returned no error")
+				}
+				wantText(t, err.Error(), tt.want)
+				wantNoText(t, printed, "[1/2/3]") // no question before the error
+				if readText(t, envPath) != env || readText(t, config.Path()) != cfg {
+					t.Error("setup changed a saved file")
+				}
+			})
+		}
+	}
+}
+
+func TestSetupTakesEveryNameInItsHelp(t *testing.T) {
+	setupSandbox(t)
+	for _, provider := range []string{"anthropic", "bedrock", "litellm"} {
+		for _, auth := range []string{"", "iam-role", "access-keys", "profile", "api-keys"} {
+			runSetupCmd(t, "", "--non-interactive", "--provider", provider, "--auth", auth)
+			saved := config.LoadFile().Provider
+			if saved.Name != provider || (auth != "" && saved.AuthMethod != auth) {
+				t.Errorf("--provider %s --auth %q saved %+v", provider, auth, *saved)
+			}
+		}
+	}
+}
+
+// A setup that reuses a RepoSwarm config saves names that --provider and --auth take.
+func TestSetupTakesTheNamesOfAReusedConfig(t *testing.T) {
+	const bedrock = "CLAUDE_CODE_USE_BEDROCK=1\nAWS_REGION=us-east-1\n"
+	for name, workerEnv := range map[string]string{
+		"anthropic":   "ANTHROPIC_API_KEY=FAKE\n",
+		"litellm":     "ANTHROPIC_BASE_URL=http://proxy:4000\n",
+		"iam-role":    bedrock,
+		"access-keys": bedrock + "AWS_ACCESS_KEY_ID=FAKE\nAWS_SECRET_ACCESS_KEY=FAKE\n",
+		"profile":     bedrock + "AWS_PROFILE=team\n",
+		"api-keys":    bedrock + "AWS_BEARER_TOKEN_BEDROCK=FAKE\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupSandbox(t)
+			dir := filepath.Join(".reposwarm", "temporal")
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "worker.env"), []byte(workerEnv), 0600); err != nil {
+				t.Fatal(err)
+			}
+			runSetupCmd(t, "y\n\n\n\n\n\n\n")
+			saved := config.LoadFile().Provider
+			if saved.Name != name && saved.AuthMethod != name {
+				t.Fatalf("setup saved %+v, want %s", *saved, name)
+			}
+			runSetupCmd(t, "", "--non-interactive", "--provider", saved.Name, "--auth", saved.AuthMethod)
 		})
 	}
 }
