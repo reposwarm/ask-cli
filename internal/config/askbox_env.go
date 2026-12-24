@@ -64,8 +64,13 @@ func LoadAskboxEnv() (map[string]EnvLine, error) {
 	return lines, nil
 }
 
+// hasOpenQuote reports whether a quoted value goes on in the next line.
 func hasOpenQuote(text string) bool {
-	return text != "" && (text[0] == '\'' || text[0] == '"') && !strings.Contains(text[1:], text[:1])
+	if text == "" || (text[0] != '\'' && text[0] != '"') {
+		return false
+	}
+	quote := text[:1]
+	return !strings.Contains(strings.ReplaceAll(text[1:], `\`+quote, ""), quote)
 }
 
 // readEnvValue reads the text behind the = of an env file line:
