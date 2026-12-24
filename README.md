@@ -198,12 +198,17 @@ ask logs -f            # Follow logs
 ```
 
 `ask setup` writes:
-- `~/.config/ask/config.json` — CLI settings (no secrets)
+- `~/.config/ask/config.json` — CLI settings (no keys; a URL you give to setup is saved as you give it)
 - `~/.ask/askbox.env` — Provider credentials (mode 0600)
 - `~/.ask/docker-compose.yml` — Docker Compose for askbox
 
-A second `ask setup` writes these files anew. It keeps the saved arch-hub, and the GitHub token saved with it, unless you give a new arch-hub or it finds another token (`--github-token`, `GITHUB_TOKEN`, `GH_TOKEN`, or RepoSwarm's). `--arch-hub ""` drops both.
-It keeps the saved provider key if you give no new one and the provider stays the same (for `bedrock` also the auth method, for `litellm` also the proxy URL), and says which key it kept. To drop a key, delete its line from `~/.ask/askbox.env` before you run setup.
+A second `ask setup` writes these files anew. From the old `askbox.env` it keeps, when you give no new one:
+- the arch-hub. If `askbox.env` has none, the one in `config.json`. `--arch-hub ""` drops it.
+- the GitHub token, with its arch-hub only. A token from `--github-token`, `GITHUB_TOKEN`, RepoSwarm, or (for a github.com hub) `GH_TOKEN` comes first.
+- the provider key, with its provider only. For `litellm` the proxy URL must also be the same. For `bedrock` the auth method must also be the same; `config.json` holds it, so without that file give `--auth` again. A key saved with a base URL you added by hand (such as `ANTHROPIC_BASE_URL` for `anthropic`) is dropped with that URL.
+
+Setup drops every other line, such as `ARCH_HUB_ALLOWED_URLS`, and names what it dropped. It also drops a line it cannot read for certain: put a value with a `$` in single quotes. To drop a key yourself, delete its line before you run setup.
+An arch-hub or proxy URL that you put in `askbox.env` stays out of `config.json` if it may hold a login: it has a `?`, or an `@` other than the one in `git@host`.
 
 Config is stored at `~/.config/ask/config.json`.
 
