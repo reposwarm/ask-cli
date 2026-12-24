@@ -24,13 +24,13 @@ func TestReadEnvValue(t *testing.T) {
 		``:                ``,
 	}
 	for text, want := range readable {
-		got := readEnvValue(text)
-		if got != (EnvLine{Value: want, Text: text}) {
+		got, clearEnd := readEnvValue(text)
+		if !clearEnd || got != (EnvLine{Value: want, Text: text}) {
 			t.Errorf("%s: got %+v, want value %q", text, got, want)
 		}
 	}
 	for _, text := range []string{`'abc`, `'abc'def`, `'abc' def`, `'a\'b'`, `"a\nb"`, `"a$b"`, `a$b`, `#abc`, "abc\t# c", `'`} {
-		if got := readEnvValue(text); !got.Unreadable || got.Value != "" {
+		if got, _ := readEnvValue(text); !got.Unreadable || got.Value != "" {
 			t.Errorf("%s: got %+v, want it unreadable", text, got)
 		}
 	}

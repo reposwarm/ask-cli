@@ -40,7 +40,7 @@ If a RepoSwarm installation is detected, its provider settings can be reused.
 A second setup keeps the saved arch-hub (and its GitHub token) unless you give a new one.
 --arch-hub "" drops them. It keeps the saved provider key too, if the provider stays the
 same (bedrock: also the auth method; litellm: also the proxy URL; a base URL added by
-hand: not kept, and its key neither). Setup names what it does not keep.
+hand: not kept, and its key neither). Setup names each setting it drops.
 
 Examples:
   ask setup
@@ -332,6 +332,9 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		AuthMethod: authMethod,
 		Model:      model,
 		ProxyURL:   configProxyURL,
+	}
+	if archHub == "" && cfg.ArchHub != nil && !cmd.Flags().Changed("arch-hub") {
+		output.Warning("The arch-hub is dropped from config.json too: setup cannot tell if askbox.env has another one. Set it with --arch-hub.")
 	}
 	if configHub == "" {
 		cfg.ArchHub = nil

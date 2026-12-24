@@ -207,9 +207,9 @@ A second `ask setup` writes these files anew. From the old `askbox.env` it keeps
 - the GitHub token, with its arch-hub only. A token from `--github-token`, `GITHUB_TOKEN`, RepoSwarm, or (for a github.com hub) `GH_TOKEN` comes first.
 - the provider key, with its provider only. For `litellm` the proxy URL must also be the same. For `bedrock` the auth method must also be the same; `config.json` holds it, so without that file give `--auth` again. A key saved with a base URL you added by hand (such as `ANTHROPIC_BASE_URL` for `anthropic`) is dropped with that URL.
 
-Setup drops every other line, such as `ARCH_HUB_ALLOWED_URLS`, and names each setting that is then gone. It does not name one that got a new value, from you or from a prompt's default.
-It also drops, and names, a line it cannot read for certain: put a value with a `$` in single quotes. If a line has no name or a quote is not closed, it keeps nothing from `askbox.env`. To drop a key yourself, delete its line before you run setup.
-A saved arch-hub or proxy URL that may hold a login stays in `askbox.env` and out of `config.json`: one with a `?`, or with an `@` other than the one in `git@host`.
+Setup drops every other line, such as `ARCH_HUB_ALLOWED_URLS`, and names each setting that is then gone (by its line number if the name is not like `SOME_NAME`). It does not name one that got a new value, from you or from a prompt's default.
+It also drops, and names, a line it cannot read for certain: put a value with a `$` in single quotes. If a line has no name, or a quoted value has no clear end (no closing quote, text behind it, or a backslash in it), it keeps nothing from `askbox.env`. When it cannot read the arch-hub, it drops the one in `config.json` too, as that may be an old one. To drop a key yourself, delete its line before you run setup.
+If an arch-hub or proxy URL in the old `askbox.env` may hold a login, setup keeps it there only and takes it out of `config.json`, with its branch: a URL with a `?`, or with an `@` other than the one in `git@host`.
 
 Config is stored at `~/.config/ask/config.json`.
 

@@ -29,11 +29,20 @@ func (s savedSetup) has(name string) bool {
 	return s[name].Value != "" || s[name].Unreadable
 }
 
+func (s savedSetup) allUnreadable() bool {
+	for _, line := range s {
+		if !line.Unreadable {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
 // keptHub returns the saved arch-hub. askbox.env comes first: that is where a user
-// moves askbox to another hub. If its line is unreadable, the hub in config.json may
-// be an old one, so no hub is kept.
+// moves askbox to another hub. If its line, or the whole file, is unreadable, the hub
+// in config.json may be an old one, so no hub is kept.
 func (s savedSetup) keptHub(cfg *config.Config) string {
-	if s.has("ARCH_HUB_URL") {
+	if s.has("ARCH_HUB_URL") || s.allUnreadable() {
 		return s.value("ARCH_HUB_URL")
 	}
 	if cfg.ArchHub != nil {
@@ -134,7 +143,7 @@ func (s savedSetup) dropped(vars map[string]string) []string {
 	var names []string
 	for name, line := range s {
 		_, hasValue := vars[name]
-		if !s.has(name) || (hasValue && !line.Unreadable) || name == "CLAUDE_CODE_USE_BEDROCK" { // it only repeats the provider
+		if !s.has(name) || (hasValue && !line.Unreadable) {
 			continue
 		}
 		if !settingName.MatchString(name) {
