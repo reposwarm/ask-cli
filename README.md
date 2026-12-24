@@ -203,6 +203,7 @@ ask logs -f            # Follow logs
 - `~/.ask/docker-compose.yml` — Docker Compose for askbox
 
 A second `ask setup` writes these files anew. It keeps the saved arch-hub, and the GitHub token saved with it, unless you give a new arch-hub.
+It keeps the saved provider key if you give no new one and the provider stays the same (for `bedrock` also the auth method, for `litellm` also the proxy URL), and says which key it kept. To drop a key, delete its line from `~/.ask/askbox.env` before you run setup.
 
 Config is stored at `~/.config/ask/config.json`.
 

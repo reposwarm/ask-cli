@@ -38,6 +38,7 @@ Configures the LLM provider, starts askbox via Docker, and connects the CLI.
 If a RepoSwarm installation is detected, its provider settings can be reused.
 
 A second setup keeps the saved arch-hub (and its GitHub token) unless you give a new one.
+It keeps the saved provider key too, if the provider stays the same.
 
 Examples:
   ask setup
@@ -192,6 +193,17 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("--provider is required in non-interactive mode")
 	}
 
+	// The saved keys may be used again only with the provider they were saved for.
+	var savedKeys map[string]string
+	if savedEnv["CLAUDE_PROVIDER"] == provider {
+		savedKeys = savedEnv
+	}
+	savedAuth := ""
+	if cfg.Provider != nil && cfg.Provider.Name == provider {
+		savedAuth = cfg.Provider.AuthMethod
+	}
+	savedProxyURL := savedKeys["ANTHROPIC_BASE_URL"]
+
 	// Provider-specific prompts
 	if !setupNonInterFlag && !output.AgentMode {
 		switch provider {
@@ -209,41 +221,58 @@ func runSetup(cmd *cobra.Command, args []string) error {
 				output.Info("  4) api-keys     — Bedrock API keys")
 				output.Info("")
 
-				authMethod = promptChoice(reader, "Auth method [1/2/3/4]", map[string]string{
+				label, defaultAuth := "Auth method [1/2/3/4]", "iam-role"
+				if savedAuth != "" {
+					label, defaultAuth = fmt.Sprintf("Auth method [1/2/3/4] (Enter keeps %s)", savedAuth), savedAuth
+				}
+				authMethod = promptChoice(reader, label, map[string]string{
 					"1": "iam-role", "2": "access-keys", "3": "profile", "4": "api-keys",
 					"iam-role": "iam-role", "access-keys": "access-keys", "profile": "profile", "api-keys": "api-keys",
-				}, "iam-role")
+				}, defaultAuth)
 			}
 
 			switch authMethod {
 			case "access-keys":
-				if awsKey == "" {
-					awsKey = promptString(reader, "AWS Access Key ID", "")
+				savedID := savedKeys["AWS_ACCESS_KEY_ID"]
+				if savedKeys["AWS_SECRET_ACCESS_KEY"] == "" {
+					savedID = "" // of no use without its secret
 				}
-				if awsSecret == "" {
+				if awsKey == "" {
+					awsKey = promptString(reader, keepLabel("AWS Access Key ID", savedID), "")
+				}
+				keepPair := awsKey == "" && savedID != ""
+				if awsSecret == "" && !keepPair {
 					awsSecret = promptString(reader, "AWS Secret Access Key", "")
 				}
 			case "profile":
 				if awsProfile == "" {
-					awsProfile = promptString(reader, "AWS Profile name", "default")
+					awsProfile = promptString(reader, "AWS Profile name", valueOrDefault(savedKeys["AWS_PROFILE"], "default"))
 				}
 			case "api-keys":
 				if bedrockAPIKey == "" {
-					bedrockAPIKey = promptString(reader, "Bedrock API Key", "")
+					bedrockAPIKey = promptString(reader, keepLabel("Bedrock API Key", savedKeys["AWS_BEARER_TOKEN_BEDROCK"]), "")
 				}
 			}
 
 		case "anthropic":
 			if apiKey == "" {
-				apiKey = promptString(reader, "Anthropic API Key", "")
+				apiKey = promptString(reader, keepLabel("Anthropic API Key", savedKeys["ANTHROPIC_API_KEY"]), "")
 			}
 
 		case "litellm":
 			if proxyURL == "" {
-				proxyURL = promptString(reader, "LiteLLM proxy URL", "http://localhost:4000")
+				if savedProxyURL != "" {
+					proxyURL = valueOrDefault(promptString(reader, keepLabel("LiteLLM proxy URL", savedProxyURL), ""), savedProxyURL)
+				} else {
+					proxyURL = promptString(reader, "LiteLLM proxy URL", "http://localhost:4000")
+				}
 			}
 			if proxyKey == "" {
-				proxyKey = promptString(reader, "LiteLLM API key (blank if none)", "")
+				label := "LiteLLM API key (blank if none)"
+				if savedKeys["LITELLM_API_KEY"] != "" && proxyURL == savedProxyURL {
+					label = "LiteLLM API key (Enter keeps the saved one)"
+				}
+				proxyKey = promptString(reader, label, "")
 			}
 		}
 
@@ -252,6 +281,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 			output.Info("  Model aliases: " + strings.Join(config.AliasNames(), ", "))
 			model = promptString(reader, "Model", config.DefaultModelAlias)
 		}
+	}
+
+	// With no prompt and no flag, the saved key still needs its auth method or proxy.
+	if provider == "bedrock" && authMethod == "" {
+		authMethod = savedAuth
+	}
+	if provider == "litellm" && proxyURL == "" {
+		proxyURL = savedProxyURL
 	}
 
 	if model != "" && config.IsRetiredModel(config.ResolveModelAlias(provider, model)) {
@@ -303,6 +340,10 @@ func runSetup(cmd *cobra.Command, args []string) error {
 
 	// Write askbox.env (secrets go here, NOT in config.json)
 	envVars := buildEnvVars(provider, region, authMethod, model, apiKey, awsKey, awsSecret, awsProfile, bedrockAPIKey, proxyURL, proxyKey, archHub)
+
+	if kept := keepSavedKey(envVars, savedKeys, authMethod); kept != "" {
+		output.Success(fmt.Sprintf("Kept the saved %s (same provider, no new one given)", kept))
+	}
 
 	// The saved GitHub token belongs to the saved hub. A token in the shell is newer.
 	if envVars["GITHUB_TOKEN"] == "" && os.Getenv("GH_TOKEN") == "" && savedEnv["GITHUB_TOKEN"] != "" && archHub == savedHub {
@@ -464,6 +505,40 @@ func buildEnvVars(provider, region, authMethod, model, apiKey, awsKey, awsSecret
 	return vars
 }
 
+// keepSavedKey copies the saved credential into vars when setup got no new one.
+// saved must be from the same provider. It returns the names of what it kept.
+func keepSavedKey(vars, saved map[string]string, authMethod string) string {
+	var names []string
+	switch vars["CLAUDE_PROVIDER"] {
+	case "anthropic":
+		names = []string{"ANTHROPIC_API_KEY"}
+	case "litellm":
+		// A key must not go to another proxy than the one it was given for.
+		if vars["ANTHROPIC_BASE_URL"] == saved["ANTHROPIC_BASE_URL"] {
+			names = []string{"LITELLM_API_KEY"}
+		}
+	case "bedrock":
+		switch authMethod {
+		case "access-keys":
+			names = []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"}
+		case "profile":
+			names = []string{"AWS_PROFILE"}
+		case "api-keys":
+			names = []string{"AWS_BEARER_TOKEN_BEDROCK"}
+		}
+	}
+	// All or nothing: a new key ID must not get the old secret.
+	for _, name := range names {
+		if vars[name] != "" || saved[name] == "" {
+			return ""
+		}
+	}
+	for _, name := range names {
+		vars[name] = saved[name]
+	}
+	return strings.Join(names, " and ")
+}
+
 func writeEnvFile(path string, vars map[string]string) error {
 	var lines []string
 	// Write in deterministic order
@@ -528,6 +603,14 @@ func checkDocker() bool {
 }
 
 // ── Interactive prompts ──
+
+// keepLabel tells the user that Enter keeps a saved value, without showing it.
+func keepLabel(label, saved string) string {
+	if saved == "" {
+		return label
+	}
+	return label + " (Enter keeps the saved one)"
+}
 
 func promptString(reader *bufio.Reader, label, defaultVal string) string {
 	if output.AgentMode {
