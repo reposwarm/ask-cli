@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // EnvLine is one saved line of the askbox env file.
@@ -18,12 +19,12 @@ type EnvLine struct {
 
 // envAssignment matches the forms Docker Compose takes: NAME=value, NAME: value, and
 // NAME alone, which takes the value from the shell. `export` may stand in front.
-var envAssignment = regexp.MustCompile(`^(?:export\s+)?([\w.-]+)[\s\p{Z}]*(?:([=:])\s*(.*))?$`)
+var envAssignment = regexp.MustCompile(`^(?:export\s+)?([\w.-]+)\s*(?:([=:])\s*(.*))?$`)
 
 // LoadAskboxEnv reads the askbox env file that an earlier `ask setup` wrote, by
 // variable name. As in Docker Compose, the last of two lines with one name counts.
-// If a line has no name, or a quoted value has no clear end, setup cannot tell where
-// the settings start and end, so then every line is unreadable.
+// If a line has no name, a quoted value has no clear end, or there is an odd space,
+// setup cannot tell where the settings start and end, so then every line is unreadable.
 // A missing file gives no lines. A file that cannot be read is an error, so the
 // caller does not write a new one over the keys it holds.
 func LoadAskboxEnv() (map[string]EnvLine, error) {
@@ -54,6 +55,9 @@ func LoadAskboxEnv() (map[string]EnvLine, error) {
 				broken = broken || !clearEnd
 			}
 		}
+		if strings.ContainsFunc(text, isOddSpace) {
+			broken = true
+		}
 		line.Number = i + 1
 		lines[name] = line
 	}
@@ -63,6 +67,12 @@ func LoadAskboxEnv() (map[string]EnvLine, error) {
 		}
 	}
 	return lines, nil
+}
+
+// isOddSpace reports whether r is a space or an unseen character, such as a no-break
+// space, that Docker Compose may skip.
+func isOddSpace(r rune) bool {
+	return r != '\t' && !unicode.IsPrint(r)
 }
 
 // readEnvValue reads the text behind the = of an env file line. clearEnd is false if
