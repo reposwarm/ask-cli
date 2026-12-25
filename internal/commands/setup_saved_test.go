@@ -484,7 +484,8 @@ func TestSecondSetupKeepsPort(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			setupSandbox(t)
-			t.Setenv("ASKBOX_PORT", "7000") // setup does not read it
+			t.Setenv("ASKBOX_PORT", "7000") // setup reads neither of the two
+			t.Setenv("ASK_SERVER_URL", "http://localhost:7100")
 			enter := strings.Repeat("\n", 10)
 			runSetupCmd(t, enter, "--port", "9000")
 			wantPort(t, "9000")
@@ -501,6 +502,24 @@ func TestSecondSetupKeepsPort(t *testing.T) {
 	}
 }
 
+func TestSecondSetupStartsDockerOnSavedPort(t *testing.T) {
+	setupSandbox(t)
+	// A docker that only notes the port it would start askbox on.
+	bin := t.TempDir()
+	started := filepath.Join(bin, "started")
+	script := "#!/bin/sh\n[ \"$1\" = compose ] && grep ASKBOX_PORT= docker-compose.yml >'" + started + "'\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	setup := []string{"--skip-docker=false", "--non-interactive", "--provider", "anthropic"}
+	runSetupCmd(t, "", append(setup, "--port", "9000")...)
+	runSetupCmd(t, "", setup...)
+	wantPort(t, "9000")
+	wantLine(t, readText(t, started), "      - ASKBOX_PORT=9000")
+}
+
 // Setup takes a port only from a URL that can be the local askbox itself. It names
 // serverUrl if it replaces any other one.
 func TestSecondSetupPortFromSavedURL(t *testing.T) {
@@ -511,6 +530,7 @@ func TestSecondSetupPortFromSavedURL(t *testing.T) {
 		{"http://localhost:9000", "9000", false},
 		{"http://localhost:9000/", "9000", false},
 		{"http://127.0.0.1:9000", "9000", false},
+		{"http://localhost:09000", "09000", false}, // from --port 09000, and it works
 		{"", "8082", false},
 
 		{"http://askbox.internal:9000", "8082", true},
