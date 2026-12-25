@@ -110,7 +110,7 @@ func trySetupCmd(t *testing.T, stdin string, args ...string) (string, error) {
 
 	// cobra keeps a flag's value between runs.
 	rootCmd.SetArgs(nil)
-	for _, name := range []string{"non-interactive", "provider", "region", "auth", "model", "proxy-url", "proxy-key", "arch-hub", "github-token", "skip-docker", "for-agent", "json"} {
+	for _, name := range []string{"non-interactive", "provider", "region", "auth", "model", "proxy-url", "proxy-key", "arch-hub", "github-token", "port", "skip-docker", "for-agent", "json"} {
 		f := setupCmd.Flag(name)
 		f.Value.Set(f.DefValue)
 		f.Changed = false

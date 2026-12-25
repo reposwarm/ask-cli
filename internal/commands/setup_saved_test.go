@@ -2,6 +2,7 @@ package commands
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -460,5 +461,100 @@ func TestFirstSetupOffersTheDefaults(t *testing.T) {
 	printed := runSetupCmd(t, "bedrock\n\n\n\n\n")
 	for _, prompt := range []string{"Provider [1/2/3]: ", "AWS Region [us-east-1]: ", "Auth method [1/2/3/4]: ", "Model [sonnet]: "} {
 		wantText(t, printed, prompt)
+	}
+}
+
+// wantPort checks both files: config.json, where ask looks for askbox, and
+// docker-compose.yml, where askbox gets its port.
+func wantPort(t *testing.T, port string) {
+	t.Helper()
+	if got, want := config.LoadFile().ServerURL, "http://localhost:"+port; got != want {
+		t.Errorf("config.json has serverUrl %q, want %q", got, want)
+	}
+	compose := readText(t, filepath.Join(config.DataDir(), "docker-compose.yml"))
+	wantLine(t, compose, "      - ASKBOX_PORT="+port)
+	wantText(t, compose, "http://localhost:"+port+"/health")
+}
+
+func TestSecondSetupKeepsPort(t *testing.T) {
+	for name, noPort := range map[string][]string{
+		"Enter at every prompt": nil,
+		"non-interactive":       {"--non-interactive", "--provider", "anthropic"},
+		"agent mode":            {"--for-agent", "--provider", "anthropic"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupSandbox(t)
+			t.Setenv("ASKBOX_PORT", "7000") // setup reads neither of the two
+			t.Setenv("ASK_SERVER_URL", "http://localhost:7100")
+			enter := strings.Repeat("\n", 10)
+			runSetupCmd(t, enter, "--port", "9000")
+			wantPort(t, "9000")
+
+			printed := runSetupCmd(t, enter, noPort...)
+			wantPort(t, "9000")
+			wantText(t, printed, "Kept the saved port 9000")
+
+			runSetupCmd(t, enter, append(noPort, "--port", "9100")...)
+			wantPort(t, "9100")
+			runSetupCmd(t, enter, append(noPort, "--port", "8082")...)
+			wantPort(t, "8082")
+		})
+	}
+}
+
+func TestSecondSetupStartsDockerOnSavedPort(t *testing.T) {
+	setupSandbox(t)
+	// A docker that only notes the port it would start askbox on.
+	bin := t.TempDir()
+	started := filepath.Join(bin, "started")
+	script := "#!/bin/sh\n[ \"$1\" = compose ] && grep ASKBOX_PORT= docker-compose.yml >'" + started + "'\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	setup := []string{"--skip-docker=false", "--non-interactive", "--provider", "anthropic"}
+	runSetupCmd(t, "", append(setup, "--port", "9000")...)
+	runSetupCmd(t, "", setup...)
+	wantPort(t, "9000")
+	wantLine(t, readText(t, started), "      - ASKBOX_PORT=9000")
+}
+
+// Setup takes a port only from a URL that can be the local askbox itself. It names
+// serverUrl if it replaces any other one.
+func TestSecondSetupPortFromSavedURL(t *testing.T) {
+	tests := []struct {
+		url, port string
+		replaced  bool
+	}{
+		{"http://localhost:9000", "9000", false},
+		{"http://localhost:9000/", "9000", false},
+		{"http://127.0.0.1:9000", "9000", false},
+		{"http://localhost:09000", "09000", false}, // from --port 09000, and it works
+		{"", "8082", false},
+
+		{"http://askbox.internal:9000", "8082", true},
+		{"http://localhost.corp:9000", "8082", true},
+		{"http://localhost:9000@askbox.internal", "8082", true},
+		{"http://localhost", "8082", true},
+		{"http://localhost:", "8082", true},
+		{"http://localhost:0", "8082", true},
+		{"http://localhost:99999", "8082", true},
+		// askbox has no TLS, login or path, so these are another server in front of it.
+		{"https://localhost:9000", "8082", true},
+		{"http://user:SECRET@localhost:9000", "8082", true},
+		{"http://localhost:9000/askbox", "8082", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			envPath := setupSandbox(t)
+			saveEarlierSetup(t, envPath, "", &config.Config{ServerURL: tt.url})
+			printed := runSetupCmd(t, "", "--non-interactive", "--provider", "anthropic")
+			wantPort(t, tt.port)
+			wantNoText(t, printed, "user:SECRET") // the temp dir in the text has the name without the colon
+			if got := strings.Contains(printed, "The saved serverUrl is replaced"); got != tt.replaced {
+				t.Errorf("setup names serverUrl: %v, want %v:\n%s", got, tt.replaced, printed)
+			}
+		})
 	}
 }

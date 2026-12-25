@@ -204,6 +204,8 @@ ask logs -f            # Follow logs
 
 A second `ask setup` offers the saved provider, region and model at their prompts, and Enter keeps them. A model that `ask` knows to be retired, or a value that is not valid, is not offered. A value you changed in `askbox.env` comes before the one in `config.json`, but a model changed there is offered only if it is an alias or looks like a Claude model ID, as other text may be a secret. If you change the provider, a saved model is offered only if it is an alias. With `--non-interactive` or `--for-agent` there are no prompts, so give the values again.
 
+It also keeps the port that you chose with `--port`, if `serverUrl` in `config.json` is `http://localhost:<port>` or `http://127.0.0.1:<port>`. `ask setup` always sets up a local askbox, so it replaces any other `serverUrl` (another host, `https`, a login, a path or no port) with `http://localhost:8082`, or with your `--port`, and says so. It does not check that the port is free.
+
 A second `ask setup` writes these files anew. From the old `askbox.env` it keeps, when you give no new one:
 - the arch-hub. If `askbox.env` has none, the one in `config.json`. `--arch-hub ""` drops it.
 - the GitHub token, with its arch-hub only. A token from `--github-token`, `GITHUB_TOKEN`, RepoSwarm, or (for a github.com hub) `GH_TOKEN` comes first.
@@ -272,7 +274,7 @@ The RepoSwarm Docker Compose stack does not start askbox. Run `ask setup` to sta
 
 ## RepoSwarm Integration
 
-If you use [RepoSwarm](https://github.com/reposwarm/reposwarm-cli), install `ask` and run `ask setup`: it starts askbox on `localhost:8082` and offers to reuse RepoSwarm's provider settings. `ask` then connects to `localhost:8082` automatically.
+If you use [RepoSwarm](https://github.com/reposwarm/reposwarm-cli), install `ask` and run `ask setup`: it starts askbox on `localhost:8082` (or your `--port`) and offers to reuse RepoSwarm's provider settings. `ask` then connects to it automatically.
 
 ```bash
 # RepoSwarm writes architecture docs
