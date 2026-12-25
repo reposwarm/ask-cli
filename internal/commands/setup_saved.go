@@ -230,7 +230,7 @@ const defaultPort = "8082"
 
 // localURL is how the URL of a local askbox looks. askbox has no TLS, no login and no
 // path of its own, so a URL with one of these is another server, maybe in front of it.
-var localURL = regexp.MustCompile(`^(?i:http://(?:localhost|127\.0\.0\.1)):([1-9][0-9]*)/?$`)
+var localURL = regexp.MustCompile(`^(?i:http://(?:localhost|127\.0\.0\.1)):([0-9]+)/?$`)
 
 // localPort returns the port in serverURL if that is the URL of a local askbox, else "".
 func localPort(serverURL string) string {
@@ -238,7 +238,7 @@ func localPort(serverURL string) string {
 	if m == nil {
 		return ""
 	}
-	if _, err := strconv.ParseUint(m[1], 10, 16); err != nil {
+	if n, err := strconv.ParseUint(m[1], 10, 16); err != nil || n == 0 {
 		return "" // no such port
 	}
 	return m[1]
