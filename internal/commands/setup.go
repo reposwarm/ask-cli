@@ -49,7 +49,10 @@ them. With --non-interactive or --for-agent, give them again.
 It keeps the saved arch-hub (and its GitHub token) unless you give a new one.
 --arch-hub "" drops them. It keeps the saved provider key too, if the provider stays the
 same (bedrock: also the auth method; litellm: also the proxy URL; a base URL added by
-hand: not kept, and its key neither). Setup names each setting it drops.
+hand: not kept, and its key neither).
+It keeps the port of the saved server URL if that is http://localhost:<port> or
+http://127.0.0.1:<port>. In place of any other server URL it saves http://localhost:8082,
+or your --port. Setup names each setting it drops.
 
 Examples:
   ask setup
@@ -69,7 +72,7 @@ func init() {
 	setupCmd.Flags().StringVar(&setupProxyKeyFlag, "proxy-key", "", "LiteLLM proxy API key")
 	setupCmd.Flags().StringVar(&setupArchHubFlag, "arch-hub", "", "Arch-hub git URL")
 	setupCmd.Flags().StringVar(&setupGitHubTokenFlag, "github-token", "", "GitHub token for private arch-hub repos")
-	setupCmd.Flags().StringVar(&setupPortFlag, "port", "8082", "Askbox port")
+	setupCmd.Flags().StringVar(&setupPortFlag, "port", "", "Askbox port (default: the saved local one, else 8082)")
 	setupCmd.Flags().BoolVar(&setupNonInterFlag, "non-interactive", false, "Non-interactive mode (requires flags)")
 	setupCmd.Flags().BoolVar(&setupSkipDockerFlag, "skip-docker", false, "Configure only, don't start Docker")
 
@@ -370,6 +373,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		cfg.ArchHub = nil
 	} else if configHub != oldHub {
 		cfg.ArchHub = &config.ArchHubConfig{URL: configHub}
+	}
+	savedPort := localPort(cfg.ServerURL)
+	if port == "" && savedPort != "" && savedPort != defaultPort {
+		output.Success(fmt.Sprintf("Kept the saved port %s (no --port given)", savedPort))
+	}
+	port = valueOrDefault(port, valueOrDefault(savedPort, defaultPort))
+	if savedPort == "" {
+		warnSaved(fmt.Sprintf("The saved serverUrl is replaced by http://localhost:%s: setup cannot tell that it is a local askbox", port))
 	}
 	cfg.ServerURL = fmt.Sprintf("http://localhost:%s", port)
 

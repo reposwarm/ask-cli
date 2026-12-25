@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/reposwarm/ask-cli/internal/config"
@@ -17,6 +18,7 @@ import (
 //   - GitHub token: kept with its hub only (keptToken).
 //   - Provider key: kept with its provider, auth method and address only (keptKey, addKey).
 //   - Provider, region and model: offered at their prompts, if valid (provider, region, model).
+//   - Port: kept if serverUrl in config.json is a local askbox (localPort).
 //   - A kept URL is not copied to config.json, which other users can read (runSetup).
 //   - A kept line is written back as it was (restoreLines).
 //   - Setup names every other setting it leaves out (dropped).
@@ -222,6 +224,24 @@ func (s savedSetup) dropped(vars map[string]string) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+const defaultPort = "8082"
+
+// localURL is how the URL of a local askbox looks. askbox has no TLS, no login and no
+// path of its own, so a URL with one of these is another server, maybe in front of it.
+var localURL = regexp.MustCompile(`^(?i:http://(?:localhost|127\.0\.0\.1)):([1-9][0-9]*)/?$`)
+
+// localPort returns the port in serverURL if that is the URL of a local askbox, else "".
+func localPort(serverURL string) string {
+	m := localURL.FindStringSubmatch(serverURL)
+	if m == nil {
+		return ""
+	}
+	if _, err := strconv.ParseUint(m[1], 10, 16); err != nil {
+		return "" // no such port
+	}
+	return m[1]
 }
 
 // warnSaved tells what happens to saved settings, on stderr. Unlike output.Warning it
